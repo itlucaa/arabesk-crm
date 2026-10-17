@@ -1,0 +1,21 @@
+# Netlify: o build gera env.js / _headers a partir das variáveis de ambiente
+# (Site configuration → Environment variables):
+#   SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, LOGIN_EMAIL_DOMAIN
+# A SUPABASE_SECRET_KEY é usada só pelas funções em netlify/functions.
+
+[build]
+  command   = "npm run build"
+  publish   = "public"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+
+# Qualquer rota desconhecida volta para o app (sem expor listagem de pastas).
+[[redirects]]
+  from   = "/*"
+  to     = "/index.html"
+  status = 200

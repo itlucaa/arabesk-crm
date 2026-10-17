@@ -1,0 +1,11 @@
+node_modules/
+.env
+.netlify/
+public/env.js
+public/_headers
+public/vendor/
+senhas-temporarias*.csv
+exportacao-planilha/
+._*
+.vscode/
+.DS_Store

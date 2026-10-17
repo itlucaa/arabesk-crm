@@ -1,0 +1,25 @@
+{
+  "name": "arabesk-crm",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/gerar-env.mjs",
+    "dev": "node scripts/gerar-env.mjs && node scripts/dev-server.mjs",
+    "test": "node scripts/testar-banco.mjs && node scripts/verificar-front.mjs",
+    "test:banco": "node scripts/testar-banco.mjs",
+    "importar": "node scripts/importar-planilha.mjs",
+    "extrair-logo": "node scripts/extrair-logo.mjs",
+    "test:supabase": "node scripts/testar-supabase.mjs",
+    "test:front": "node scripts/verificar-front.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.118.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.10",
+    "jsdom": "^26.1.0"
+  }
+}
