@@ -10,6 +10,11 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # Estes três valores vão para o navegador de propósito (public/env.js e a
+  # CSP): sem eles o login não funciona, e a chave publishable é feita para
+  # ser pública — quem protege os dados é o RLS. A varredura de segredos do
+  # Netlify continua valendo para todo o resto, inclusive SUPABASE_SECRET_KEY.
+  SECRETS_SCAN_OMIT_KEYS = "SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,LOGIN_EMAIL_DOMAIN"
 
 [functions]
   node_bundler = "esbuild"
