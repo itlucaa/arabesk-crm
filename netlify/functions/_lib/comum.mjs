@@ -92,6 +92,43 @@ export function emailDoCpf(cpf) {
   return `${somenteDigitos(cpf)}@${dominio}`;
 }
 
+/* Login técnico do aluno no portal: separado do login da equipe, então um
+   funcionário que também é aluno tem dois acessos independentes. */
+export function emailDoAluno(cpf) {
+  const dominio = process.env.LOGIN_EMAIL_DOMAIN || 'login.arabesk.app';
+  return `${somenteDigitos(cpf)}@aluno.${dominio}`;
+}
+
+/* IP de quem chamou, só como hash (limite de tentativas sem guardar IP). */
+export async function hashIp(req, context) {
+  const ip = context?.ip || req.headers.get('x-nf-client-connection-ip') ||
+    (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'desconhecido';
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ip|' + ip));
+  return Buffer.from(bytes).toString('hex');
+}
+
+/* Aluno logado no portal (token do Supabase Auth) e com acesso valendo. */
+export async function alunoChamador(req) {
+  const m = (req.headers.get('authorization') || '').match(/^Bearer\s+(.+)$/i);
+  if (!m) throw new ErroHttp(401, 'Sessão ausente. Entre novamente.');
+  const comoUsuario = createClient(variavel('SUPABASE_URL'), variavel('SUPABASE_PUBLISHABLE_KEY'), {
+    ...opcoesSemSessao, global: { headers: { Authorization: `Bearer ${m[1]}` } }
+  });
+  const { data, error } = await comoUsuario.auth.getUser(m[1]);
+  if (error || !data?.user) throw new ErroHttp(401, 'Sessão expirada. Entre novamente.');
+  const { data: sessao, error: e2 } = await comoUsuario.rpc('aluno_sessao');
+  if (e2) throw new ErroHttp(500, 'Não foi possível confirmar seu acesso.');
+  if (!sessao?.ok) throw new ErroHttp(403, 'Seu acesso ao portal está indisponível. Fale com a recepção da Arabesk.');
+  return { user: data.user, comoUsuario };
+}
+
+/* Confere a senha atual do aluno sem criar sessão no servidor. */
+export async function conferirSenha(email, senha) {
+  const anon = createClient(variavel('SUPABASE_URL'), variavel('SUPABASE_PUBLISHABLE_KEY'), opcoesSemSessao);
+  const { error } = await anon.auth.signInWithPassword({ email, password: String(senha || '') });
+  return !error;
+}
+
 export function validarCpf(cpf) {
   const d = somenteDigitos(cpf);
   if (d.length !== 11) throw new ErroHttp(400, 'CPF deve ter 11 dígitos.');

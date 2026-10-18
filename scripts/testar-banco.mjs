@@ -266,6 +266,139 @@ confere(!(await tenta('recep', `insert into public.birthday_greetings (pessoa_ti
 confere(!(await tenta('recep', `select public.registrar_felicitacao('cliente','naoexiste')`)).ok
   && !(await tenta('recep', `select public.registrar_felicitacao('outro','lc03')`)).ok, 'cadastro inexistente ou tipo inválido é recusado');
 
+{ // portal do aluno: escopo próprio
+console.log('\n— Portal do aluno: ativação');
+U.alunoA = '00000000-0000-0000-0000-0000000000a1';
+U.alunoB = '00000000-0000-0000-0000-0000000000b1';
+await db.exec(`insert into auth.users (id) values ('${U.alunoA}'), ('${U.alunoB}')`);
+const isoDia = n => { const d = new Date(hojeClinica + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+await db.query(`insert into public.clients (id, data) values ($1, $2), ($3, $4), ($5, $6)`, [
+  'al1', JSON.stringify({ name: 'Ana Aluna', cpf: '529.982.247-25', birth: '1995-08-15', phone: '(86) 99999-1111', email: 'ana@exemplo.com', address: 'Rua A' }),
+  'al2', JSON.stringify({ name: 'Beto Aluno', cpf: '111.444.777-35', birth: '1990-01-02', phone: '(86) 99999-2222' }),
+  'al3', JSON.stringify({ name: 'Caio Inativo', cpf: '390.533.447-05', birth: '1980-03-04', status: 'inativo' })]);
+const servico = (sql, p) => tenta('servico', sql, p);
+const validar = (cpf, ddmm, cod, ip = 'ip-teste') => servico(`select public.aluno_ativacao_validar($1,$2,$3,$4) as r`, [cpf, ddmm, cod, ip]).then(x => x.rows?.[0]?.r);
+const gerar = (quem, id) => tenta(quem, `select public.aluno_acesso_alterar($1,'gerar_codigo') as r`, [id]);
+confere(!(await gerar('prof', 'al1')).ok, 'profissional (Clientes só ver) não gera código de ativação');
+confere(!(await gerar('recep', 'al3')).ok, 'cadastro inativo não recebe código');
+r = await gerar('recep', 'al1');
+const codA = r.rows?.[0]?.r?.codigo;
+confere(r.ok && /^[A-HJ-NP-Z2-9]{8}$/.test(codA || ''), 'recepção gera código de 8 caracteres sem ambíguos', r);
+const st = (await tenta('recep', `select public.aluno_acesso_status('al1') as r`)).rows[0].r;
+confere(st.status === 'pendente' && st.codigoPendente === true && !JSON.stringify(st).includes(codA) && !('codigo_hash' in st), 'status do acesso sem expor código nem hash', st);
+confere(!JSON.stringify((await db.query(`select antes, depois from app.audit_log where tabela='student_accounts'`)).rows).includes(codA)
+  && (await db.query(`select count(*)::int n from app.audit_log where tabela='student_accounts' and operacao='GERAR_CODIGO'`)).rows[0].n === 1,
+  'geração do código fica na auditoria, sem o código');
+confere(!(await tenta('recep', `select public.aluno_ativacao_validar('52998224725','1508','${codA}','x')`)).ok, 'navegador (mesmo da equipe) não chama a validação de ativação');
+let V = await validar('529.982.247-25', '1408', codA);
+confere(V.ok === false && V.motivo === 'invalido', 'DDMM errado é recusado');
+V = await validar('00000000000', '1508', codA);
+const V2 = await validar('52998224725', '1508', 'ZZZZZZZZ');
+confere(V.motivo === 'invalido' && V2.motivo === 'invalido', 'CPF inexistente e código errado dão a mesma resposta (sem enumeração)');
+V = await validar('52998224725', '1508', codA.toLowerCase());
+confere(V.ok === true && V.clientId === 'al1' && V.authUserId === null, 'CPF + DDMM + código corretos validam (código sem diferença de caixa)', V);
+r = await servico(`select public.aluno_ativacao_concluir('al1', '${U.alunoA}') as r`);
+confere(r.rows?.[0]?.r === true, 'ativação concluída');
+r = await servico(`select public.aluno_ativacao_concluir('al1', '${U.alunoA}') as r`);
+confere(r.rows?.[0]?.r === false, 'código de uso único: não ativa duas vezes');
+confere((await validar('52998224725', '1508', codA)).ok === false, 'código usado deixa de valer');
+r = await gerar('recep', 'al2');
+const codB = r.rows[0].r.codigo;
+for (let i = 0; i < 5; i++) await validar('11144477735', '0000', codB, 'ip-' + i);
+confere((await validar('11144477735', '0201', codB, 'ip-outro')).motivo === 'limite', '5 falhas no mesmo CPF bloqueiam por 15 minutos (até com os dados certos)');
+for (let i = 0; i < 20; i++) await validar(String(10000000000 + i), '0101', 'AAAAAAAA', 'ip-ataque');
+confere((await validar('52998224725', '1508', 'AAAAAAAA', 'ip-ataque')).motivo === 'limite', '20 falhas do mesmo IP bloqueiam esse IP');
+await db.exec(`delete from public.student_auth_attempts`);
+r = await gerar('recep', 'al2');
+const codB2 = r.rows[0].r.codigo;
+confere((await validar('11144477735', '0201', codB2)).ok, 'novo código da recepção libera a ativação');
+await servico(`select public.aluno_ativacao_concluir('al2', '${U.alunoB}')`);
+confere(!(await tenta('anon', `select public.aluno_sessao()`)).ok && (await tenta('anon', `select public.portal_publico() as r`)).rows?.[0]?.r?.urlContato === 'https://arabesk-saude.htmly.com.br/',
+  'anon só lê a configuração pública do portal');
+
+console.log('\n— Portal do aluno: dados e isolamento');
+await db.query(`insert into public.pilates_classes (id, data) values ('tu-seg', $1)`, [JSON.stringify({ nome: 'Manhã', dia: 'Segunda e Quarta', horario: '07:00', capacidade: 2 })]);
+await db.query(`insert into public.student_plans (id, data) values ('pl-al1', $1), ('pl-al2', $2)`, [
+  JSON.stringify({ clientId: 'al1', nomePlano: 'Pilates 2x', frequenciaSemanal: 2, aulasContratadas: 24, dataInicio: isoDia(-30), dataFim: isoDia(60), status: 'ativo', turmas: ['tu-seg'] }),
+  JSON.stringify({ clientId: 'al2', nomePlano: 'Plano do Beto', dataInicio: isoDia(-10), dataFim: isoDia(80), status: 'ativo' })]);
+await db.query(`insert into public.checkins (id, data) values ('ck-a1', $1), ('ck-a2', $2), ('ck-b1', $3)`, [
+  JSON.stringify({ clientId: 'al1', planoAlunoId: 'pl-al1', data: isoDia(-7), hora: '07:00', situacao: 'presente', staffId: 's-prof', modalidade: 'Pilates' }),
+  JSON.stringify({ clientId: 'al1', planoAlunoId: 'pl-al1', data: isoDia(-5), hora: '07:00', situacao: 'falta_sem_aviso' }),
+  JSON.stringify({ clientId: 'al2', planoAlunoId: 'pl-al2', data: isoDia(-2), hora: '09:00', situacao: 'presente' })]);
+await db.query(`insert into public.receivables (id, data) values ('r-a1', $1), ('r-a2', $2), ('r-a3', $3), ('r-b1', $4)`, [
+  JSON.stringify({ clientId: 'al1', description: 'Mensalidade 1/3', value: 300, date: isoDia(-35), status: 'pago', paidAt: isoDia(-35) }),
+  JSON.stringify({ clientId: 'al1', description: 'Mensalidade 2/3', value: 300, date: isoDia(-5), status: 'aberto' }),
+  JSON.stringify({ clientId: 'al1', description: 'Mensalidade 3/3', value: 300, date: isoDia(25), status: 'aberto' }),
+  JSON.stringify({ clientId: 'al2', description: 'Mensalidade do Beto', value: 999, date: isoDia(3), status: 'aberto' })]);
+const comoA = sql => tenta('alunoA', sql);
+let S = (await comoA(`select public.aluno_sessao() as r`)).rows[0].r;
+confere(S.ok === true && S.nome === 'Ana Aluna' && S.portal.urlContato && !('novosAcessos' in S.portal), 'sessão do aluno com nome e configuração do portal', S);
+confere((await comoA(`select * from public.clients`)).rows?.length === 0 && (await comoA(`select * from public.receivables`)).rows?.length === 0
+  && (await comoA(`select * from public.checkins`)).rows?.length === 0, 'aluno não lê nenhuma tabela do CRM diretamente');
+confere(!(await comoA(`select * from public.student_accounts`)).ok, 'aluno não lê as contas de acesso');
+confere(!(await comoA(`select public.listar_clientes('{}')`)).ok && !(await comoA(`select public.aniversariantes('dia')`)).ok
+  && !(await comoA(`select public.aluno_acesso_alterar('al2','gerar_codigo')`)).ok, 'aluno não usa funções da equipe');
+const P = (await comoA(`select public.aluno_perfil() as r`)).rows[0].r;
+confere(P.nome === 'Ana Aluna' && P.cpf === '***.982.247-**' && P.telefone === '(86) 99999-1111', 'perfil do próprio aluno, CPF mascarado', P);
+const F = (await comoA(`select public.aluno_financeiro() as r`)).rows[0].r;
+confere(F.itens.length === 3 && F.itens.every(i => i.id.startsWith('r-a')) && F.situacao === 'em_atraso' && F.vencidas === 1
+  && F.proximo?.valor === 300, 'financeiro: só as parcelas do aluno, com atraso e próximo vencimento', F);
+const A = (await comoA(`select public.aluno_aulas('${isoDia(-40)}','${isoDia(14)}') as r`)).rows[0].r;
+const fixas = A.filter(a => a.origem === 'turma');
+confere(A.some(a => a.status === 'realizada' && a.instrutor === 'Paulo Fisio') && A.some(a => a.status === 'falta' && a.detalhe === 'Falta sem aviso')
+  && !A.some(a => a.hora === '09:00'), 'aulas: presença e falta do aluno, nada do outro', A.slice(0, 3));
+confere(fixas.length >= 3 && fixas.every(a => [1, 3].includes(new Date(a.data + 'T12:00:00Z').getUTCDay()) && a.data >= hojeClinica && a.hora === '07:00'),
+  'aulas futuras geradas pelos dias da turma ("Segunda e Quarta")', fixas.map(a => a.data));
+confere(!(await comoA(`select public.aluno_aulas('2020-01-01','2026-12-31')`)).ok, 'período longo demais é recusado');
+const R = (await comoA(`select public.aluno_resumo() as r`)).rows[0].r;
+confere(R.plano?.nome === 'Pilates 2x' && R.plano.situacao === 'ativo' && R.aulas.realizadas === 1 && R.aulas.faltas === 1 && R.aulas.previstas === 24
+  && R.proximaAula?.hora === '07:00' && R.financeiro.situacao === 'em_atraso' && !('itens' in R.financeiro), 'resumo do início com plano, aulas, próxima aula e financeiro', R);
+const PL = (await comoA(`select public.aluno_plano() as r`)).rows[0].r;
+confere(PL.plano?.turmas?.[0]?.horario === '07:00' && PL.contrato === null, 'meu plano com turmas; sem contrato vinculado', PL);
+confere((await tenta('alunoB', `select public.aluno_perfil() as r`)).rows[0].r.nome === 'Beto Aluno', 'outro aluno vê só o próprio perfil');
+
+const FA = '2b7a8b9c-2d3e-4f50-9a1b-2c3d4e5f6a7b';
+confere((await comoA(`insert into storage.objects (bucket_id,name) values ('fotos','clientes/al1/${FA}.webp')`)).ok, 'aluno envia a própria foto');
+confere(!(await comoA(`insert into storage.objects (bucket_id,name) values ('fotos','clientes/al2/${FA}.webp')`)).ok, 'aluno não envia foto para outro cadastro');
+confere(!(await comoA(`select public.aluno_definir_foto('clientes/al2/${FA}.webp')`)).ok, 'aluno não aponta a foto de outro cadastro');
+r = await comoA(`select public.aluno_definir_foto('clientes/al1/${FA}.webp') as r`);
+confere(r.ok && (await db.query(`select data->>'foto' f from public.clients where id='al1'`)).rows[0].f === `clientes/al1/${FA}.webp`, 'aluno troca a própria foto (mesmo arquivo do CRM)');
+await db.exec(`insert into storage.objects (bucket_id,name) values ('fotos','clientes/al2/${FA}.webp')`);
+r = await comoA(`select name from storage.objects where bucket_id='fotos'`);
+confere(r.rows?.length === 1 && r.rows[0].name.startsWith('clientes/al1/'), 'aluno só enxerga a própria foto no armazenamento', r.rows);
+confere(!(await comoA(`select * from storage.objects where bucket_id='anexos'`)).rows?.length, 'aluno não vê anexos clínicos');
+
+r = await comoA(`select public.aluno_atualizar_endereco('{"cidade":"Piracuruca","cep":"64240-000"}') as r`);
+confere(r.ok && r.rows[0].r.endereco.cidade === 'Piracuruca', 'aluno atualiza o próprio endereço');
+confere(!(await comoA(`select public.aluno_atualizar_endereco('{"name":"Outro nome"}')`)).ok, 'aluno não altera campos fora do endereço');
+confere(!(await comoA(`select public.aluno_contato_servidor('${U.alunoA}','86999990000','x@y.com')`)).ok, 'telefone/e-mail só pela função do servidor (que confere a senha)');
+r = await servico(`select public.aluno_contato_servidor('${U.alunoA}','(86) 98888-0000','Nova@Exemplo.com')`);
+confere(r.ok && (await db.query(`select data->>'email' e from public.clients where id='al1'`)).rows[0].e === 'nova@exemplo.com', 'servidor grava telefone/e-mail do aluno da sessão');
+confere(!(await servico(`select public.aluno_contrato_arquivo('${U.alunoA}','nao-existe','contrato')`)).ok, 'contrato inexistente ou de outro aluno é recusado');
+
+console.log('\n— Portal do aluno: suspensão e configurações');
+await tenta('recep', `select public.aluno_acesso_alterar('al1','suspender')`);
+confere((await comoA(`select public.aluno_sessao() as r`)).rows[0].r.ok === false && !(await comoA(`select public.aluno_resumo()`)).ok,
+  'acesso suspenso deixa de ler dados na hora');
+await tenta('recep', `select public.aluno_acesso_alterar('al1','reativar')`);
+confere((await comoA(`select public.aluno_sessao() as r`)).rows[0].r.ok === true, 'reativar devolve o acesso');
+await db.query(`update public.clients set data = data || '{"status":"inativo"}' where id='al2'`);
+confere((await tenta('alunoB', `select public.aluno_sessao() as r`)).rows[0].r.ok === false, 'cliente inativado perde o acesso ao portal');
+const cfgP = (await db.query(`select app.config_portal_padrao() c`)).rows[0].c;
+const salvarP = (quem, extra) => tenta(quem, `select public.salvar_config('studentPortalSettings', $1) as r`, [JSON.stringify({ ...cfgP, ...extra })]);
+confere(!(await salvarP('recep', {})).ok, 'só o administrador altera o Portal do Aluno');
+confere(!(await salvarP('admin', { pagamentosOnline: true })).ok, 'pagamento online não liga sem provedor de cobrança');
+confere(!(await salvarP('admin', { urlContato: 'javascript:alert(1)' })).ok, 'URL de contato precisa ser https');
+r = await salvarP('admin', { whatsapp: '(86) 99999-0000' });
+confere(r.ok && r.rows[0].r.whatsapp === '5586999990000', 'WhatsApp oficial normalizado com DDI', r);
+await salvarP('admin', { portalAtivo: false });
+confere((await comoA(`select public.aluno_sessao() as r`)).rows[0].r.ok === false && (await validar('52998224725', '1508', 'X')).motivo === 'portal_desativado',
+  'portal desligado bloqueia sessão e ativação');
+await salvarP('admin', {});
+confere((await tenta('recep', `select public.aluno_acesso_resumo() as r`)).rows[0].r.ativos === 2, 'resumo de acessos para a configuração');
+
+}
+
 console.log('\n— Primeiro administrador');
 r = await tenta('admin', `select public.registrar_primeiro_admin('${U.estranho}','novo','66666666666','{}')`);
 confere(!r.ok, 'usuário comum não chama registrar_primeiro_admin');

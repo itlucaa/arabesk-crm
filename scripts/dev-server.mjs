@@ -2,7 +2,8 @@
 // cabeçalhos de segurança (_headers) e roda as funções de
 // netlify/functions nas mesmas rotas /api/*.
 //
-//   npm run dev   →  http://localhost:8888
+//   npm run dev        →  CRM em http://localhost:8888
+//   npm run dev:aluno  →  Portal do Aluno em http://localhost:8889 (--aluno)
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, dirname, extname, normalize } from 'node:path';
@@ -10,8 +11,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..');
-const pub = join(raiz, 'public');
-const PORTA = Number(process.env.PORT || 8888);
+const ALUNO = process.argv.includes('--aluno');
+const pub = join(raiz, ALUNO ? 'aluno/public' : 'public');
+const PORTA = Number(process.env.PORT || (ALUNO ? 8889 : 8888));
 
 // .env para as funções
 for (const linha of (existsSync(join(raiz, '.env')) ? readFileSync(join(raiz, '.env'), 'utf8') : '').split(/\r?\n/)) {
@@ -20,7 +22,7 @@ for (const linha of (existsSync(join(raiz, '.env')) ? readFileSync(join(raiz, '.
 }
 
 const rotas = {};
-const pastaFn = join(raiz, 'netlify/functions');
+const pastaFn = join(raiz, ALUNO ? 'aluno/functions' : 'netlify/functions');
 for (const arq of readdirSync(pastaFn).filter(f => f.endsWith('.mjs') && !f.startsWith('.'))) {
   const mod = await import(pathToFileURL(join(pastaFn, arq)).href);
   if (mod.config?.path) rotas[mod.config.path] = mod.default;
@@ -37,7 +39,7 @@ if (existsSync(hdr)) {
 
 const TIPOS = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8',
   '.css':'text/css; charset=utf-8', '.png':'image/png', '.svg':'image/svg+xml', '.ico':'image/x-icon',
-  '.json':'application/json' };
+  '.json':'application/json', '.webmanifest':'application/manifest+json' };
 
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
@@ -54,6 +56,8 @@ createServer(async (req, res) => {
     let caminho = normalize(join(pub, decodeURIComponent(url.pathname)));
     if (!caminho.startsWith(pub)) { res.writeHead(403).end(); return; }
     if (existsSync(caminho) && statSync(caminho).isDirectory()) caminho = join(caminho, 'index.html');
+    // Rotas do app (ex.: /aulas) voltam para o index, como no Netlify.
+    if (!existsSync(caminho) && !extname(caminho)) caminho = join(pub, 'index.html');
     const nome = caminho.split('/').pop();
     if (!existsSync(caminho) || nome.startsWith('.') || nome === '_headers') { res.writeHead(404, cabecalhos).end('Não encontrado'); return; }
     res.writeHead(200, { ...cabecalhos, 'Content-Type': TIPOS[extname(caminho)] || 'application/octet-stream' });
@@ -63,6 +67,6 @@ createServer(async (req, res) => {
     res.writeHead(500).end('Erro');
   }
 }).listen(PORTA, () => {
-  console.log(`CRM rodando em http://localhost:${PORTA}`);
+  console.log(`${ALUNO ? 'Portal do Aluno' : 'CRM'} rodando em http://localhost:${PORTA}`);
   console.log('Funções:', Object.keys(rotas).join(', '));
 });

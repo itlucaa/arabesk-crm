@@ -2014,3 +2014,27 @@ button.link-ficha:hover{color:var(--verde-escuro); text-decoration:underline; te
   .aniv-modal{background:rgba(255,255,255,.97);}
   .aniv-overlay{background:rgba(var(--preto-rgb),.55);}
 }
+
+/* =========================================================
+   Portal do Aluno (lado da clínica): acesso e configurações
+   ========================================================= */
+.aniv-config-opcoes .chip.travado{cursor:default; opacity:.7;}
+.aniv-config-opcoes .chip.travado:active{transform:none;}
+.portal-resumo{display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 14px;}
+.acesso-dados{display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin:12px 0;}
+.acesso-dados dt{font-size:11.5px; color:var(--cinza-texto); font-weight:560;}
+.acesso-dados dd{margin:2px 0 0; font-size:14px; font-weight:590;}
+.acesso-codigo{
+  margin:14px 0 10px; padding:16px; text-align:center; border-radius:var(--r-md);
+  background:linear-gradient(160deg, rgba(var(--verde-rgb),.16), rgba(255,255,255,.75));
+  border:1px solid rgba(var(--verde-rgb),.4); box-shadow:var(--brilho), var(--sombra-1);
+}
+.acesso-codigo span{display:block; font-size:12px; font-weight:600; color:var(--cinza-texto); text-transform:uppercase; letter-spacing:.06em;}
+.acesso-codigo strong{
+  display:block; margin:6px 0; font-family:'Poppins',sans-serif; font-size:32px; letter-spacing:.14em;
+  color:var(--verde-escuro); font-variant-numeric:tabular-nums; user-select:all;
+}
+.acesso-codigo small{display:block; font-size:12px; color:var(--cinza-texto);}
+.acesso-passos{margin:0 0 12px; padding-left:20px; font-size:13px; line-height:1.55;}
+.acesso-botoes{display:flex; flex-direction:column; gap:9px;}
+.acesso-botoes .btn{justify-content:center;}

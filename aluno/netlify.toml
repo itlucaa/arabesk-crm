@@ -1,0 +1,33 @@
+# Portal do Aluno — "Arabesk | Meu Pilates"
+# Segundo site no Netlify, a partir do MESMO repositório:
+#   Site configuration > Build & deploy > Build settings
+#     Base directory:    (vazio — dependências instaladas pela raiz)
+#     Package directory: aluno
+# Este arquivo é lido no lugar do netlify.toml da raiz. Caminhos abaixo são
+# relativos à raiz do repositório (base directory).
+# Variáveis de ambiente: as mesmas do CRM (SUPABASE_URL,
+# SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, LOGIN_EMAIL_DOMAIN).
+
+[build]
+  command   = "npm run build:aluno"
+  publish   = "aluno/public"
+  functions = "aluno/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+  SECRETS_SCAN_OMIT_KEYS = "SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,LOGIN_EMAIL_DOMAIN"
+
+[functions]
+  node_bundler = "esbuild"
+
+# O service worker precisa ser revalidado sempre (atualização do app).
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Service-Worker-Allowed = "/"
+
+[[redirects]]
+  from   = "/*"
+  to     = "/index.html"
+  status = 200

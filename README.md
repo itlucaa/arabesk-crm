@@ -14,6 +14,11 @@ public/                 site estático publicado no Netlify
   js/app.js             telas e regras de interface
   js/fotos.js           fotos de perfil: avatar, recorte, compressão e envio
   js/aniversariantes.js pop-up do dia, seção do mês e configurações
+  js/portal-aluno.js    acesso do aluno (código de ativação) e Configurações > Portal do Aluno
+aluno/                  Portal do Aluno "Arabesk | Meu Pilates" (segundo site no Netlify)
+  netlify.toml          build e funções do portal (Package directory = aluno)
+  public/               app (index.html, css/aluno.css, js/portal.js, sw.js, manifesto, ícones)
+  functions/            aluno-ativar (primeiro acesso/nova senha) e aluno-conta (contato, contrato)
   img/logo.png          logo (ver "Logo" abaixo)
 netlify/functions/      funções do servidor (únicas que usam a chave secreta)
   primeiro-acesso.mjs   cria o 1º administrador (só com o banco vazio)
@@ -274,6 +279,68 @@ exclusivo do Administrador.
 | Enviar/trocar/remover foto de funcionário | Funcionários: editar; foto de Administrador só o Administrador |
 | Telefone no pop-up | Cliente: quem vê Clientes ou Pilates. Funcionário: quem vê Funcionários |
 | Configurações de aniversariantes | Só Administrador (tela e banco) |
+
+## Portal do Aluno — "Arabesk | Meu Pilates" (fase 1)
+
+App instalável (PWA) para o aluno acompanhar plano, aulas, mensalidades e contrato. Mesmo banco
+do CRM, sem cadastro duplicado. Design System do CRM (`public/css/app.css`, copiado no build).
+
+### Implantação
+1. **SQL Editor** → rode `supabase/migrations/20261022000000_portal_aluno.sql` (depois da
+   20261021). Desfazer: `supabase/rollback/20261022000000_portal_aluno.down.sql`.
+2. **Segundo site no Netlify**, a partir do mesmo repositório:
+   *Add new site → Import an existing project →* `itlucaa/arabesk-crm`. Em
+   *Build settings*: **Base directory** vazio e **Package directory** `aluno` (o Netlify lê
+   `aluno/netlify.toml`: build `npm run build:aluno`, publica `aluno/public`, funções
+   `aluno/functions`). Cadastre as **mesmas quatro variáveis** do CRM.
+3. Deploy do CRM também (função `acesso-aluno` reescrita e o cartão Portal do Aluno).
+4. Nada a configurar no Supabase Auth: o portal entra com CPF e senha (sem link por e-mail).
+5. Domínio: o Netlify dá um endereço `*.netlify.app`; para um domínio próprio
+   (ex.: `aluno.seudominio.com.br`), *Domain management → Add a domain* e crie o CNAME indicado.
+   HTTPS é automático.
+
+Local: `npm run dev:aluno` → http://localhost:8889 (o CRM continua em `npm run dev`).
+Ícones: `npm run icones-aluno -- caminho/logo-grande.png` regenera todos a partir da logomarca.
+
+### Acesso do aluno
+1. Na ficha do cliente, **🔑 Acesso ao app → Gerar código de ativação** (exige CPF, nascimento e
+   cadastro ativo). O código aparece uma vez, vale 24 h e é de uso único; o banco guarda só o hash.
+2. A recepção entrega o código pessoalmente, depois de conferir o documento.
+3. No app, **Primeiro acesso**: CPF + dia/mês do nascimento (DDMM) + código + senha nova (forte).
+   O DDMM sozinho nunca dá acesso. Esqueceu a senha: novo código na recepção.
+4. Proteções: 5 tentativas erradas por CPF e 20 por IP a cada 15 min; a mesma resposta para CPF
+   inexistente e dado errado (não revela quem tem cadastro); código anulado após 5 erros; sessão
+   encerra após 30 min sem uso; suspender na ficha corta o acesso na hora.
+
+### Isolamento
+O aluno não lê nenhuma tabela: as políticas existentes só atendem funcionários. O portal usa
+apenas as funções `aluno_*`, que descobrem o aluno pela sessão (`student_accounts.auth_user_id`)
+e não aceitam id vindo do navegador. Login técnico separado (`<cpf>@aluno.<domínio>`): um aluno não
+alcança o CRM, e um funcionário que também é aluno tem dois acessos. Testes no banco provam que um
+aluno não vê dados, fotos ou parcelas de outro.
+
+### Telas
+Início (plano, aulas, financeiro, próxima aula) · Aulas (calendário do mês, histórico com
+realizada/falta/reposição/agendada/cancelada; aulas futuras pelos dias das turmas do plano) ·
+Financeiro (situação, próximo vencimento, histórico com filtros) · Meu Plano (dados, horários,
+regras de falta/reposição do contrato, PDF do contrato e via assinada com link de 2 min) · Perfil
+(foto com o mesmo editor do CRM, endereço, telefone/e-mail com confirmação de senha, alterar
+senha, privacidade, instalar o app, sair) · "Falar com a Arabesk" e WhatsApp oficial (se cadastrado).
+
+### Tabelas e funções
+| Objeto | Conteúdo |
+|---|---|
+| `student_accounts` | Aluno ↔ login, situação (pendente/ativo/suspenso), hash do código, ativação, último acesso. Sem acesso direto pela API. |
+| `student_auth_attempts` | Tentativas de ativação por hash de CPF e de IP (limpas após 1 dia). |
+| `studentPortalSettings` | Em `app_config`; só o Administrador altera (Configurações → Portal do Aluno). |
+| `aluno_resumo`, `aluno_aulas`, `aluno_financeiro`, `aluno_plano`, `aluno_perfil` | Leituras do aluno da sessão. |
+| `aluno_ativacao_validar` / `_concluir`, `aluno_contato_servidor`, `aluno_contrato_arquivo` | Só pelas funções do servidor (chave secreta). |
+
+### Ainda não (fase 2)
+Avaliação das aulas, feedback compartilhável do profissional, pedidos de remarcação/renovação/
+cancelamento para aprovação no CRM e central de notificações (as chaves já existem nas
+configurações, marcadas "em preparação"). **Pagamento online** depende de contratar um provedor de
+cobrança: sem ele o botão "Pagar agora" não aparece e a opção fica travada.
 
 ## Pendências conhecidas
 

@@ -9,3 +9,10 @@ exportacao-planilha/
 ._*
 .vscode/
 .DS_Store
+# Portal do Aluno: gerados pelo build (npm run build:aluno)
+aluno/public/env.js
+aluno/public/_headers
+aluno/public/vendor/
+aluno/public/css/app.css
+aluno/public/js/fotos.js
+aluno/public/img/logo.png

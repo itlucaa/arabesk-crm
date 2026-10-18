@@ -7,8 +7,10 @@
   },
   "scripts": {
     "build": "node scripts/gerar-env.mjs",
+    "build:aluno": "node scripts/gerar-env.mjs --aluno",
     "dev": "node scripts/gerar-env.mjs && node scripts/dev-server.mjs",
-    "test": "node scripts/testar-banco.mjs && node scripts/testar-contratos.mjs && node scripts/verificar-front.mjs",
+    "dev:aluno": "node scripts/gerar-env.mjs --aluno && node scripts/dev-server.mjs --aluno",
+    "test": "node scripts/testar-banco.mjs && node scripts/testar-contratos.mjs && node scripts/verificar-front.mjs && node scripts/verificar-aluno.mjs",
     "test:banco": "node scripts/testar-banco.mjs",
     "importar": "node scripts/importar-planilha.mjs",
     "extrair-logo": "node scripts/extrair-logo.mjs",
@@ -16,7 +18,9 @@
     "test:front": "node scripts/verificar-front.mjs",
     "parametrizar-modelo": "node scripts/parametrizar-modelo.mjs",
     "test:contratos": "node scripts/testar-contratos.mjs",
-    "demo-contrato": "node scripts/demo-contrato.mjs"
+    "demo-contrato": "node scripts/demo-contrato.mjs",
+    "test:aluno": "node scripts/verificar-aluno.mjs",
+    "icones-aluno": "node scripts/gerar-icones-aluno.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.118.0",

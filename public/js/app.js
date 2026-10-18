@@ -28,7 +28,7 @@ let DB = { clients: [], staff: [], rooms: [], services: [], appointments: [], le
   paymentMethods: [], accounts: [], commissions: [], receivables: [], payables: [], packages: [], pilatesPlans: [], pilatesClasses: [], pilatesContracts: [],
   clientAssessments: [], studentPlans: [], checkins: [], timeline: [], leads: [],
   clinicSettings: null, whatsappSettings: null, pilatesSettings: null, permissions: null, contractSettings: null,
-  birthdaySettings: null };
+  birthdaySettings: null, studentPortalSettings: null };
 
 /* "contratos" e "politicas" não são abas do menu: controlam o módulo de
    contratos e a página Contratos e Multas (dentro de Configurações). */
@@ -303,6 +303,8 @@ function renderConfiguracoes(){
   if(typeof renderContratosConfig === 'function') renderContratosConfig();
   /* Aniversariantes (aniversariantes.js) — só o Administrador */
   if(typeof renderConfigAniversariantes === 'function') renderConfigAniversariantes();
+  /* Portal do Aluno (portal-aluno.js) — só o Administrador */
+  if(typeof renderConfigPortal === 'function') renderConfigPortal();
   const podeEditar = hasPermission('configuracoes','editar');
   document.getElementById('rule-profissional').checked=CLINIC_SETTINGS.blockStaff !== false;
   document.getElementById('rule-cliente').checked=CLINIC_SETTINGS.blockClient !== false;
@@ -3618,69 +3620,9 @@ function trocarAbaFinanceiro(nome){
 }
 
 /* =========================================================
-   ACESSO DO ALUNO — controle pelo CRM
+   ACESSO DO ALUNO — ver portal-aluno.js (código de ativação,
+   suspensão e configurações do Portal do Aluno)
    ========================================================= */
-function acessoDoAluno(cliente){
-  const v = String(cliente && cliente.acessoAluno || '').toLowerCase();
-  if(v === 'bloqueado') return {chave:'bloqueado', rotulo:'Suspenso', pill:'cancelado'};
-  if(v === 'ativo' || (cliente && cliente.alunoAuthId)) return {chave:'ativo', rotulo:'Com senha criada', pill:'concluido'};
-  return {chave:'sem_acesso', rotulo:'Ainda não acessou', pill:'agendado'};
-}
-
-function openAcessoAlunoModal(clientId){
-  const c = (DB.clients||[]).find(x => String(x.id) === String(clientId));
-  if(!c) return;
-  if(!hasPermission('clientes','editar')){
-    alert('Seu perfil não pode alterar o acesso do aluno.'); return;
-  }
-  const st = acessoDoAluno(c);
-  const semNascimento = !String(c.birth||'').trim();
-
-  openModal({
-    title: 'Acesso do aluno ao app',
-    onSave: null,
-    bodyHtml: `
-      <p style="margin-top:0"><b>${escapeHtml(c.name)}</b>
-        <span class="pill ${st.pill}" style="margin-left:6px">${escapeHtml(st.rotulo)}</span></p>
-      <p class="password-hint">
-        O aluno entra no app com o CPF e uma senha que ele mesmo cria. No primeiro
-        acesso, o sistema confere a data de nascimento do cadastro.
-        ${semNascimento ? '<b>Este cadastro está sem data de nascimento</b> — preencha antes, senão o primeiro acesso não funciona.' : ''}
-      </p>
-      <p class="password-hint">
-        A senha nunca aparece aqui. Se o aluno esquecer, redefina abaixo e peça
-        que ele refaça o primeiro acesso.
-      </p>
-      <button type="button" class="btn btn-ghost" style="width:100%;margin-bottom:9px"
-        onclick="mexerAcessoAluno('${idJs(c.id)}', false)">Redefinir senha</button>
-      ${st.chave === 'bloqueado'
-        ? `<button type="button" class="btn btn-primary" style="width:100%"
-             onclick="mexerAcessoAluno('${idJs(c.id)}', false)">Reativar acesso</button>`
-        : `<button type="button" class="btn btn-danger" style="width:100%"
-             onclick="mexerAcessoAluno('${idJs(c.id)}', true)">Suspender acesso</button>`}
-      <div id="acesso-status" style="margin-top:14px"></div>`
-  });
-}
-
-async function mexerAcessoAluno(clientId, bloquear){
-  const alvo = document.getElementById('acesso-status');
-  if(alvo) alvo.innerHTML = '<span class="pill agendado">Aplicando...</span>';
-  const r = await chamarFuncao('acesso-aluno', {clientId, bloquear: bloquear === true});
-  if(!r.ok){
-    if(alvo) alvo.innerHTML = '<span class="pill cancelado">' + escapeHtml(r.erro || 'Não foi possível aplicar') + '</span>';
-    return;
-  }
-  const c = (DB.clients||[]).find(x => String(x.id) === String(clientId));
-  if(c){
-    c.acessoAluno = r.dados.acessoAluno;
-    if(!bloquear) delete c.alunoAuthId;
-    incorporarRegistro('clients', c);
-  }
-  if(alvo) alvo.innerHTML = bloquear === true
-    ? '<span class="pill cancelado">Acesso suspenso</span>'
-    : '<span class="pill concluido">Senha redefinida — o aluno pode refazer o primeiro acesso</span>';
-  renderClientes();
-}
 
 /* =========================================================
    RC7 — CONSULTAS PRONTAS E MEMÓRIA DO CLIENTE

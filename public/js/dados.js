@@ -46,7 +46,8 @@ const TABLE_MAP = {
 const TABLE_MAP_INV = Object.fromEntries(Object.entries(TABLE_MAP).map(([k, v]) => [v, k]));
 
 /* Chaves que guardam um OBJETO (configuração) em app_config */
-const CONFIG_KEYS = ['clinicSettings', 'whatsappSettings', 'pilatesSettings', 'permissions', 'contractSettings', 'birthdaySettings'];
+const CONFIG_KEYS = ['clinicSettings', 'whatsappSettings', 'pilatesSettings', 'permissions', 'contractSettings', 'birthdaySettings',
+  'studentPortalSettings'];
 
 /* Tabelas que o navegador não grava direto: funcionários passam pela
    função do servidor e check-ins pela RPC registrar_checkin. */

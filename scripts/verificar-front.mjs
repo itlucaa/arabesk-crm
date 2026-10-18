@@ -26,6 +26,7 @@ function criarSupabaseFalso() {
   const ouvintesAuth = [];
   const armazenamento = { enviados: [], removidos: [] };
   const felicitacoes = [];
+  const acessosAluno = {};
   const popupVistos = new Set();
   /* "Hoje" fixo para as regras de aniversário simuladas. */
   const HOJE = '2026-10-18';
@@ -109,6 +110,10 @@ function criarSupabaseFalso() {
       return { ...r, mostrar: true };
     },
     registrar_felicitacao: (a) => { felicitacoes.push(a); return null; },
+    aluno_acesso_status: ({ p_client_id }) => ({ status: acessosAluno[p_client_id]?.status || 'pendente', ativadoEm: null, ultimoAcesso: null,
+      codigoPendente: !!acessosAluno[p_client_id]?.codigo, codigoExpira: acessosAluno[p_client_id]?.codigo ? '2026-10-19T15:00:00Z' : null }),
+    aluno_acesso_resumo: () => ({ ativos: 0, suspensos: Object.values(acessosAluno).filter(a => a.status === 'suspenso').length,
+      aguardando: Object.values(acessosAluno).filter(a => a.codigo).length }),
     salvar_config: ({ p_chave, p_valor }) => {
       const t = tab('app_config'); const i = t.findIndex(r => r.chave === p_chave);
       if (i >= 0) t[i].valor = p_valor; else t.push({ chave: p_chave, valor: p_valor });
@@ -234,6 +239,12 @@ function criarSupabaseFalso() {
       return [200, { sucesso: true, funcionario: { ...linha.data, id: linha.id, cpf: linha.cpf, role: linha.role, active: linha.active } }];
     }
     if (rota === '/api/contratos') return apiContratos(corpo);
+    if (rota === '/api/acesso-aluno') {
+      const a = (acessosAluno[corpo.clientId] ||= { status: 'pendente' });
+      if (corpo.acao === 'gerar_codigo') { a.codigo = 'K7QM2XPA'; return [200, { sucesso: true, codigo: a.codigo, expira: '2026-10-19T15:00:00Z', redefinicao: false }]; }
+      if (corpo.acao === 'suspender') { a.status = 'suspenso'; a.codigo = null; return [200, { sucesso: true, status: 'suspenso' }]; }
+      if (corpo.acao === 'reativar') { a.status = 'pendente'; return [200, { sucesso: true, status: 'pendente' }]; }
+    }
     return [400, { erro: 'rota não simulada' }];
   }
 
@@ -282,7 +293,7 @@ function criarSupabaseFalso() {
     return [400, { erro: 'ação não simulada' }];
   }
 
-  return { cliente, tabelas, api, politicas, armazenamento, felicitacoes };
+  return { cliente, tabelas, api, politicas, armazenamento, felicitacoes, acessosAluno };
 }
 
 /* ---------------- montagem da página ---------------- */
@@ -324,7 +335,7 @@ const alertas = [];
 
 /* Tags <script> de verdade: scripts clássicos dividem o escopo global
    (um const de dados.js é visível em app.js), coisa que eval() não faz. */
-for (const arq of ['js/dados.js', 'js/app.js', 'js/contratos-regras.js', 'js/contratos.js', 'js/contratos-emissao.js', 'js/fotos.js', 'js/aniversariantes.js']) {
+for (const arq of ['js/dados.js', 'js/app.js', 'js/contratos-regras.js', 'js/contratos.js', 'js/contratos-emissao.js', 'js/fotos.js', 'js/aniversariantes.js', 'js/portal-aluno.js']) {
   const tag = w.document.createElement('script');
   tag.textContent = readFileSync(join(pub, arq), 'utf8');
   w.document.body.appendChild(tag);
@@ -712,6 +723,33 @@ aberturas.length = 0;
 clicar([...$('aniv-lista').querySelectorAll('.btn-felicitar')][0]); await espera(20);
 confere(/Parab%C3%A9ns%2C%20Cliente!/.test(aberturas[0]?.[0] || ''), 'mensagem editada é usada no WhatsApp', aberturas[0]?.[0]);
 clicar($('aniv-ok')); await espera(20);
+
+console.log('\n— Portal do Aluno (lado da clínica)');
+w.switchView('clientes'); await espera(30);
+w.openClientModal('cx05'); await espera(20);
+const btnAcesso = [...d.querySelectorAll('#modal-body button')].find(b => /Acesso ao app/.test(b.textContent));
+clicar(btnAcesso); await espera(60);
+confere(/Ainda não ativou/.test($('acesso-area').textContent) && !/senha atual/i.test($('acesso-area').textContent), 'ficha mostra a situação do acesso ao app');
+clicar([...d.querySelectorAll('#acesso-area button')].find(b => /Gerar código de ativação/.test(b.textContent))); await espera(60);
+confere(/K7QM 2XPA/.test($('acesso-area').textContent) && /pessoalmente/.test($('acesso-area').textContent) && /DDMM/.test($('acesso-area').textContent),
+  'código de ativação aparece uma vez, com as instruções de entrega');
+clicar([...d.querySelectorAll('#acesso-area button')].find(b => /Suspender/.test(b.textContent))); await espera(60);
+confere(/Suspenso/.test($('acesso-area').textContent) && [...d.querySelectorAll('#acesso-area button')].some(b => /Reativar/.test(b.textContent)),
+  'suspender e reativar pela ficha');
+w.closeModal();
+falso.tabelas.clients.find(c => c.id === 'cx03').data.birth = '';
+await w.recarregarTabela('clients'); await espera(400);
+w.openAcessoAlunoModal('cx03'); await espera(60);
+confere(/data de nascimento/.test($('acesso-area').textContent) && [...d.querySelectorAll('#acesso-area button')].find(b => /Gerar código/.test(b.textContent)).disabled,
+  'sem data de nascimento, o código não é gerado');
+w.closeModal();
+w.switchView('configuracoes'); await espera(60);
+confere($('card-portal-aluno').style.display === 'block' && d.querySelector('#portal-config [data-portal-opcao="pagamentosOnline"]').disabled
+  && /suspenso/.test($('portal-resumo').textContent), 'administrador vê o Portal do Aluno; pagamento online travado sem provedor');
+$('portal-zap').value = '(86) 99999-0000'; $('portal-zap').dispatchEvent(new w.Event('input', { bubbles: true }));
+clicar($('btn-salvar-portal')); await espera(40);
+confere(falso.tabelas.app_config.find(c => c.chave === 'studentPortalSettings')?.valor.whatsapp === '(86) 99999-0000' && /salvas/.test($('portal-config-status').textContent),
+  'configurações do portal gravadas');
 
 console.log('\n— Erros de JavaScript');
 confere(erros.length === 0, 'nenhum erro de JavaScript durante o roteiro', erros);

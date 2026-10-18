@@ -1,40 +1,34 @@
-// Suspende ou redefine o acesso do aluno ao app.
-// Se o aluno já tem login próprio no Supabase Auth (campo alunoAuthId do
-// cadastro), redefinir apaga esse login — ele refaz o primeiro acesso — e
-// suspender bloqueia o login imediatamente.
+// Acesso do aluno ao Portal do Aluno, pela ficha do cliente no CRM:
+//  * gerar_codigo  código de uso único (24 h) para o primeiro acesso ou para
+//                  criar senha nova. Aparece só nesta resposta; o banco guarda
+//                  apenas o hash. A recepção entrega ao aluno pessoalmente.
+//  * suspender     o portal deixa de responder na hora (banco) e o login é
+//                  bloqueado no Auth.
+//  * reativar      desfaz a suspensão.
+// As regras (permissão, CPF, nascimento, cadastro ativo, auditoria) ficam no
+// banco, em aluno_acesso_alterar, chamada como o próprio funcionário.
 import { handler, chamador, clienteAdmin, ErroHttp } from './_lib/comum.mjs';
 
-const BLOQUEIO = '876000h';
+const BLOQUEIO = '876000h'; // ~100 anos
+const ACOES = ['gerar_codigo', 'suspender', 'reativar'];
 
 export default handler(async (req, corpo) => {
   const eu = await chamador(req);
   await eu.exige('clientes', 'editar');
-  const admin = clienteAdmin();
-  const bloquear = corpo.bloquear === true;
+  if (!ACOES.includes(corpo.acao)) throw new ErroHttp(400, 'Ação desconhecida.');
 
-  const { data: cli, error } = await admin.from('clients').select('id, data')
-    .eq('id', String(corpo.clientId || '')).maybeSingle();
-  if (error) throw new ErroHttp(500, 'Falha ao carregar o cliente.');
-  if (!cli) throw new ErroHttp(404, 'Cliente não encontrado.');
+  const { data, error } = await eu.comoUsuario.rpc('aluno_acesso_alterar', {
+    p_client_id: String(corpo.clientId || ''), p_acao: corpo.acao
+  });
+  if (error) throw new ErroHttp(error.code === '42501' ? 403 : 400, error.message);
 
-  const dados = { ...(cli.data || {}) };
-  const authId = dados.alunoAuthId;
-
-  if (authId) {
-    if (bloquear) {
-      const { error: e } = await admin.auth.admin.updateUserById(authId, { ban_duration: BLOQUEIO });
-      if (e && !/not found/i.test(e.message)) throw new ErroHttp(400, 'Não foi possível suspender: ' + e.message);
-    } else {
-      const { error: e } = await admin.auth.admin.deleteUser(authId);
-      if (e && !/not found/i.test(e.message)) throw new ErroHttp(400, 'Não foi possível redefinir: ' + e.message);
-      delete dados.alunoAuthId;
-    }
+  if (corpo.acao !== 'gerar_codigo' && data?.authUserId) {
+    const { error: e } = await clienteAdmin().auth.admin.updateUserById(data.authUserId, {
+      ban_duration: corpo.acao === 'suspender' ? BLOQUEIO : 'none'
+    });
+    if (e && !/not found/i.test(e.message)) console.error('Falha ao ajustar o login do aluno', e.message);
   }
-  dados.acessoAluno = bloquear ? 'bloqueado' : '';
-
-  const { error: e2 } = await admin.from('clients').update({ data: dados }).eq('id', cli.id);
-  if (e2) throw new ErroHttp(400, 'Não foi possível salvar: ' + e2.message);
-  return { sucesso: true, acessoAluno: dados.acessoAluno };
+  return { sucesso: true, ...data, authUserId: undefined };
 });
 
 export const config = { path: '/api/acesso-aluno' };

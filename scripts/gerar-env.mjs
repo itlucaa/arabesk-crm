@@ -3,12 +3,18 @@
 //  2. copia o supabase-js para public/vendor (sem depender de CDN);
 //  3. gera public/_headers com CSP restrita ao seu projeto Supabase.
 // Recusa o build se alguém colocar a chave secreta no lugar da pública.
+//
+// Com --aluno, gera o Portal do Aluno (aluno/public) e copia do CRM o
+// Design System (css/app.css), o editor de fotos (js/fotos.js) e o logo —
+// uma fonte só, sem cópia no repositório. A CSP do portal não aceita
+// script inline (o portal não usa onclick no HTML).
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..');
-const pub = join(raiz, 'public');
+const ALUNO = process.argv.includes('--aluno');
+const pub = join(raiz, ALUNO ? 'aluno/public' : 'public');
 
 export function carregarDotEnv() {
   const arq = join(raiz, '.env');
@@ -54,13 +60,19 @@ writeFileSync(join(pub, 'env.js'),
 mkdirSync(join(pub, 'vendor'), { recursive: true });
 copyFileSync(join(raiz, 'node_modules/@supabase/supabase-js/dist/umd/supabase.js'),
              join(pub, 'vendor/supabase.js'));
+if (ALUNO) {
+  for (const arq of ['css/app.css', 'js/fotos.js', 'img/logo.png']) {
+    mkdirSync(dirname(join(pub, arq)), { recursive: true });
+    copyFileSync(join(raiz, 'public', arq), join(pub, arq));
+  }
+}
 
 const host = new URL(url).host;
 // 'unsafe-inline' em script-src ainda é necessário pelos onclick="" do HTML;
 // o restante bloqueia scripts e conexões de qualquer outra origem.
 const csp = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  ALUNO ? "script-src 'self'" : "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   `img-src 'self' data: blob: https://${host}`,
@@ -68,6 +80,7 @@ const csp = [
   "media-src 'self' blob:",
   // Prévia e impressão do contrato: o PDF é aberto num quadro a partir da memória.
   "frame-src 'self' blob:",
+  ...(ALUNO ? ["manifest-src 'self'", "worker-src 'self'"] : []),
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
@@ -80,9 +93,9 @@ writeFileSync(join(pub, '_headers'), `/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Strict-Transport-Security: max-age=63072000; includeSubDomains
-  Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=()
+  Permissions-Policy: camera=(${ALUNO ? '' : 'self'}), microphone=(), geolocation=(), payment=()
   Cross-Origin-Opener-Policy: same-origin
   Cache-Control: no-cache
 `);
 
-console.log(`✓ env.js, vendor/supabase.js e _headers gerados para ${host}`);
+console.log(`✓ ${ALUNO ? '[portal do aluno] ' : ''}env.js, vendor/supabase.js e _headers gerados para ${host}`);

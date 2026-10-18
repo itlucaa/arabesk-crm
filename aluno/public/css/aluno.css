@@ -1,0 +1,231 @@
+/* =========================================================
+   ARABESK | MEU PILATES — complementos do portal do aluno
+   ---------------------------------------------------------
+   O Design System é o mesmo do CRM (css/app.css, copiado no
+   build). Aqui só entram os arranjos do app de celular, sempre
+   com os tokens de lá: vidro, raios, sombras e cores da marca.
+   ========================================================= */
+
+.portal-body{min-height:100vh; min-height:100dvh;}
+a.btn{text-decoration:none; justify-content:center;}
+[hidden]{display:none !important;}
+
+/* ---------- entrada (login e primeiro acesso) ---------- */
+.portal-entrada{
+  min-height:100vh; min-height:100dvh;
+  display:flex; align-items:center; justify-content:center;
+  padding:calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+}
+.portal-cartao-entrada{padding:34px 28px; animation:emergir .38s var(--mola);}
+.portal-cartao-entrada h1{font-size:26px;}
+/* Logomarca oficial completa (símbolo + nome), gerada por npm run icones-aluno. */
+.portal-marca{display:flex; flex-direction:column; align-items:center; text-align:center; margin-bottom:22px;}
+.portal-marca img{width:190px; height:auto; max-width:70%;}
+.portal-marca-sub{font-family:'Playfair Display',serif; font-style:italic; color:var(--verde-escuro); font-size:18px; margin-top:10px;}
+.portal-link{
+  background:none; border:0; padding:6px 0; margin-top:14px; cursor:pointer; font:inherit;
+  font-size:14px; font-weight:590; color:var(--verde-escuro); text-align:left;
+}
+.portal-link:hover{text-decoration:underline; text-underline-offset:3px;}
+.portal-voltar{margin:0 0 14px;}
+.portal-erro{color:var(--vermelho); font-size:13.5px; margin-top:12px; line-height:1.45;}
+.portal-erro:empty{display:none;}
+.portal-contato-entrada{margin-top:22px; padding-top:18px; border-top:1px solid var(--borda-sutil);}
+.portal-contato-entrada .btn{width:100%; justify-content:center;}
+
+/* ---------- moldura do app ---------- */
+.portal-topo{
+  position:sticky; top:0; z-index:20;
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:calc(10px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  background:rgba(255,255,255,.62);
+  -webkit-backdrop-filter:var(--desfoque-forte);
+  backdrop-filter:var(--desfoque-forte);
+  border-bottom:1px solid var(--borda-sutil);
+  box-shadow:var(--brilho);
+}
+.portal-topo-marca{display:flex; align-items:center; gap:10px;}
+.portal-topo-marca img{border-radius:10px;}
+.portal-topo-nome{display:block; font-family:'Poppins',sans-serif; font-weight:600; font-size:19px; color:var(--verde-escuro); line-height:1; letter-spacing:-.03em;}
+.portal-topo-sub{display:block; font-family:'Playfair Display',serif; font-style:italic; font-size:12.5px; color:var(--verde-escuro); opacity:.85;}
+.portal-topo-perfil{background:none; border:0; padding:0; cursor:pointer; border-radius:50%;}
+
+#portal-conteudo{
+  max-width:760px; margin:0 auto; outline:none;
+  padding:18px max(16px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.tela{animation:surgir .32s var(--mola);}
+
+.portal-nav{
+  position:fixed; left:0; right:0; bottom:0; z-index:30;
+  display:grid; grid-template-columns:repeat(5, 1fr);
+  padding:6px max(6px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+  background:rgba(255,255,255,.72);
+  -webkit-backdrop-filter:var(--desfoque-forte);
+  backdrop-filter:var(--desfoque-forte);
+  border-top:1px solid var(--borda-sutil);
+  box-shadow:0 -6px 24px rgba(var(--preto-rgb),.06);
+}
+.portal-nav button{
+  display:flex; flex-direction:column; align-items:center; gap:3px; min-height:52px; justify-content:center;
+  background:none; border:0; border-radius:var(--r-sm); cursor:pointer;
+  color:var(--cinza-texto); font-size:11px; font-weight:590; letter-spacing:-.005em;
+  transition:color .2s var(--saida), background .2s var(--saida), transform .18s var(--mola);
+}
+.portal-nav svg{width:22px; height:22px;}
+.portal-nav button:active{transform:scale(.94);}
+.portal-nav button[aria-current="page"]{
+  color:var(--verde-escuro);
+  background:linear-gradient(180deg, rgba(var(--verde-rgb),.16), rgba(var(--verde-rgb),.08));
+}
+.portal-nav button[aria-current="page"] svg{stroke:var(--verde);}
+@media (min-width:760px){
+  .portal-nav{left:50%; right:auto; bottom:16px; transform:translateX(-50%); width:560px;
+    border:1px solid var(--borda-vidro); border-radius:var(--r-xl); padding:6px; box-shadow:var(--brilho), var(--sombra-3);}
+}
+
+/* ---------- conteúdo ---------- */
+.portal-saudacao{margin:4px 2px 18px;}
+.portal-saudacao h1{font-family:'Poppins',sans-serif; font-size:25px; font-weight:600; letter-spacing:-.03em;}
+.portal-saudacao p{margin:6px 0 0; color:var(--cinza-texto); font-size:14.5px; line-height:1.5;}
+.portal-titulo{margin:4px 2px 16px;}
+.portal-titulo h1{font-family:'Poppins',sans-serif; font-size:24px; font-weight:600; letter-spacing:-.03em;}
+
+.portal-grade{display:grid; gap:14px;}
+@media (min-width:640px){ .portal-grade{grid-template-columns:1fr 1fr;} }
+
+.portal-card{padding:18px; margin-bottom:14px; overflow:visible;}
+.portal-grade .portal-card{margin-bottom:0;}
+.portal-card-cab{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;}
+.portal-card-cab h2{font-size:15px; font-weight:600; letter-spacing:-.015em; margin:0;}
+.portal-card-cab .portal-link{margin:0; padding:0;}
+.portal-card-proxima{
+  background:linear-gradient(160deg, rgba(var(--verde-rgb),.18), rgba(255,255,255,.7) 60%);
+  border-color:rgba(var(--verde-rgb),.35);
+}
+.portal-destaque{font-family:'Poppins',sans-serif; font-weight:600; font-size:18px; letter-spacing:-.02em; color:var(--verde-escuro); margin-bottom:8px;}
+.portal-dados{display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; margin:0;}
+.portal-dados div{min-width:0;}
+.portal-dados dt{font-size:11.5px; color:var(--cinza-texto); font-weight:560;}
+.portal-dados dd{margin:2px 0 0; font-size:14.5px; font-weight:590; overflow-wrap:anywhere;}
+.portal-dados dd small{display:block; font-size:12px; font-weight:450; color:var(--cinza-texto);}
+@media (min-width:640px){ .portal-dados-2{grid-template-columns:repeat(3, 1fr);} }
+/* Telefone e e-mail: linha inteira no celular (e-mail longo não quebra no meio). */
+@media (max-width:639px){ .portal-dados-linha{grid-template-columns:1fr;} }
+.portal-negativo{color:var(--vermelho);}
+.portal-vazio-txt{color:var(--cinza-texto); font-size:14px; line-height:1.5; margin:4px 0 6px;}
+.portal-alerta{
+  margin:10px 0 0; padding:9px 12px; border-radius:var(--r-sm); font-size:13px; font-weight:560;
+  background:rgba(var(--vermelho-rgb),.09); color:var(--vermelho); border:1px solid rgba(var(--vermelho-rgb),.2);
+}
+.portal-numeros{display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center;}
+.portal-numeros div{padding:10px 4px; border-radius:var(--r-sm); background:rgba(255,255,255,.6); border:1px solid rgba(var(--preto-rgb),.05);}
+.portal-numeros b{display:block; font-family:'Poppins',sans-serif; font-size:24px; color:var(--verde-escuro); letter-spacing:-.03em;}
+.portal-numeros span{display:block; font-size:11.5px; color:var(--cinza-texto); line-height:1.3; margin-top:2px;}
+.portal-sub{font-size:13px; font-weight:600; margin:16px 0 8px; color:var(--cinza-texto);}
+.portal-turmas, .portal-regras{margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px;}
+.portal-turmas li, .portal-regras li{
+  font-size:14px; padding:9px 12px; border-radius:var(--r-sm);
+  background:rgba(255,255,255,.6); border:1px solid rgba(var(--preto-rgb),.05);
+}
+.portal-turmas span{color:var(--cinza-texto);}
+.portal-contrato-num{font-size:14px; margin:0 0 6px;}
+.portal-acoes{display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;}
+.portal-acoes-col{flex-direction:column;}
+.portal-acoes-col .btn{justify-content:center;}
+.portal-largo{width:100%; justify-content:center; margin-top:6px;}
+.portal-contato{display:flex; gap:10px; flex-wrap:wrap; margin:6px 0 14px;}
+.portal-contato .btn{flex:1 1 180px; justify-content:center;}
+.portal-texto{font-size:14px; line-height:1.6;}
+.portal-texto p{margin:0 0 10px;}
+.portal-texto ol{margin:0 0 10px; padding-left:20px;}
+
+.pill.neutro{background:rgba(var(--preto-rgb),.06); color:var(--cinza-texto); border-color:rgba(var(--preto-rgb),.1);}
+.pill.reposicao{background:rgba(185,141,111,.18); color:#6b5a3f; border-color:rgba(185,141,111,.32);}
+
+/* Perfil */
+.portal-perfil-topo{display:flex; align-items:center; gap:18px; flex-wrap:wrap;}
+.portal-perfil-foto .avatar-foto{--avatar-tam:88px;}
+
+/* Calendário de aulas */
+.portal-cal-cab{display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;}
+.portal-cal-cab h2{font-size:16px; font-weight:600; margin:0;}
+.portal-cal-grade{display:grid; grid-template-columns:repeat(7, 1fr); gap:4px;}
+.cal-sem{text-align:center; font-size:11px; font-weight:600; color:var(--cinza-texto); padding:4px 0;}
+.cal-dia{
+  aspect-ratio:1/1; min-height:40px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+  border:1px solid transparent; border-radius:var(--r-sm); background:rgba(255,255,255,.45); cursor:pointer;
+  font:inherit; font-size:14px; font-weight:560; color:var(--preto);
+  transition:background .18s var(--saida), border-color .18s var(--saida), transform .15s var(--mola);
+}
+.cal-dia:active{transform:scale(.94);}
+.cal-dia.tem{background:rgba(255,255,255,.8);}
+.cal-dia.hoje{border-color:rgba(var(--verde-rgb),.6); color:var(--verde-escuro); font-weight:700;}
+.cal-dia.sel{background:var(--verde); color:#fff; border-color:var(--verde);}
+.cal-pontos{display:flex; gap:2px; height:6px;}
+.cal-pontos i, .portal-legenda i{width:6px; height:6px; border-radius:50%; display:inline-block;}
+.pt-realizada{background:var(--verde);}
+.pt-agendada{background:#2563A8;}
+.pt-falta{background:var(--vermelho);}
+.pt-reposta{background:#B98D6F;}
+.pt-cancelada, .pt-sem_registro{background:#A3A3A3;}
+.cal-dia.sel .cal-pontos i{box-shadow:0 0 0 1.5px #fff;}
+.portal-legenda{display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:12px; font-size:12px; color:var(--cinza-texto);}
+.portal-legenda span{display:inline-flex; align-items:center; gap:6px;}
+
+.portal-lista{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px;}
+.portal-aula{
+  display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:var(--r-sm);
+  background:rgba(255,255,255,.62); border:1px solid rgba(var(--preto-rgb),.06);
+}
+.portal-aula-data{
+  min-width:46px; text-align:center; padding:5px 0; border-radius:var(--r-xs);
+  background:rgba(var(--verde-rgb),.1); color:var(--verde-escuro); line-height:1.05;
+}
+.portal-aula-data b{display:block; font-family:'Poppins',sans-serif; font-size:18px;}
+.portal-aula-data span{font-size:11px; font-weight:600;}
+.portal-aula.st-falta .portal-aula-data{background:rgba(var(--vermelho-rgb),.1); color:var(--vermelho);}
+.portal-aula.st-cancelada{opacity:.7;}
+.portal-aula-info{flex:1; min-width:0;}
+.portal-aula-tit{font-weight:600; font-size:14px;}
+.portal-aula-sub{font-size:12.5px; color:var(--cinza-texto); margin-top:2px;}
+.portal-aula-sub:empty{display:none;}
+
+/* Financeiro */
+.portal-filtros{display:flex; gap:8px; margin:0 0 12px;}
+.portal-filtros select{flex:1; border-radius:var(--r-pilula); width:auto; min-width:0;}
+.portal-tabela-card{padding:0; overflow:hidden;}
+.portal-tabela td small{display:block; font-size:11.5px; color:var(--cinza-texto);}
+.portal-tabela .num{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap;}
+@media (max-width:560px){
+  /* Celular: cada mensalidade vira um cartão (Data | Descrição | Valor | Situação). */
+  .portal-tabela thead{display:none;}
+  .portal-tabela, .portal-tabela tbody, .portal-tabela tr, .portal-tabela td{display:block; width:100%;}
+  .portal-tabela tr{display:grid; grid-template-columns:1fr auto; gap:4px 12px; padding:12px 14px; border-bottom:1px solid rgba(var(--preto-rgb),.06);}
+  .portal-tabela tr:last-child{border-bottom:0;}
+  .portal-tabela td{padding:0; border:0; font-size:13.5px;}
+  .portal-tabela td[data-rotulo="Descrição"]{grid-column:1 / -1; order:-1; font-weight:600;}
+  .portal-tabela td[data-rotulo="Situação"]{text-align:right;}
+  .portal-tabela td[data-rotulo="Valor"]{grid-column:1 / -1; text-align:left; font-weight:600; color:var(--verde-escuro);}
+}
+
+/* Aviso flutuante */
+.portal-aviso{
+  position:fixed; left:50%; bottom:calc(90px + env(safe-area-inset-bottom)); z-index:200;
+  transform:translate(-50%, 20px); opacity:0; pointer-events:none;
+  max-width:min(92vw, 420px); padding:12px 18px; border-radius:var(--r-pilula);
+  background:var(--vidro-escuro); color:#fff; font-size:14px; font-weight:560; text-align:center;
+  -webkit-backdrop-filter:var(--desfoque-medio); backdrop-filter:var(--desfoque-medio);
+  box-shadow:var(--sombra-3); transition:opacity .25s var(--saida), transform .3s var(--mola);
+}
+.portal-aviso.visivel{opacity:1; transform:translate(-50%, 0);}
+.portal-aviso.erro{background:rgba(var(--vermelho-rgb),.95);}
+
+/* Modal no celular: ocupa a largura, respeitando a área segura. */
+@media (max-width:560px){
+  #modal-overlay{padding:12px 12px calc(12px + env(safe-area-inset-bottom)); align-items:flex-end;}
+  #modal-overlay .modal{max-height:88vh; border-radius:var(--r-xl);}
+}
+#modal-overlay .foto-editor{flex-direction:column; text-align:center;}
+#modal-overlay .foto-acoes{align-items:center;}
+#modal-overlay .foto-zoom{width:100%;}
