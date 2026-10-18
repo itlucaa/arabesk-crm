@@ -1,0 +1,11 @@
+{
+  "name": "arabesk-aluno",
+  "private": true,
+  "description": "Portal do Aluno — publicado no Netlify com Base directory = aluno",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "test -d ../node_modules/@supabase/supabase-js || npm --prefix .. ci --omit=dev --no-audit --no-fund; node ../scripts/gerar-env.mjs --aluno"
+  }
+}

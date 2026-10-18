@@ -16,7 +16,8 @@ public/                 site estático publicado no Netlify
   js/aniversariantes.js pop-up do dia, seção do mês e configurações
   js/portal-aluno.js    acesso do aluno (código de ativação) e Configurações > Portal do Aluno
 aluno/                  Portal do Aluno "Arabesk | Meu Pilates" (segundo site no Netlify)
-  netlify.toml          build e funções do portal (Package directory = aluno)
+  netlify.toml          build e funções do portal (Base directory = aluno)
+  package.json          build do portal (instala as dependências da raiz e gera env.js)
   public/               app (index.html, css/aluno.css, js/portal.js, sw.js, manifesto, ícones)
   functions/            aluno-ativar (primeiro acesso/nova senha) e aluno-conta (contato, contrato)
   img/logo.png          logo (ver "Logo" abaixo)
@@ -290,9 +291,10 @@ do CRM, sem cadastro duplicado. Design System do CRM (`public/css/app.css`, copi
    20261021). Desfazer: `supabase/rollback/20261022000000_portal_aluno.down.sql`.
 2. **Segundo site no Netlify**, a partir do mesmo repositório:
    *Add new site → Import an existing project →* `itlucaa/arabesk-crm`. Em
-   *Build settings*: **Base directory** vazio e **Package directory** `aluno` (o Netlify lê
-   `aluno/netlify.toml`: build `npm run build:aluno`, publica `aluno/public`, funções
-   `aluno/functions`). Cadastre as **mesmas quatro variáveis** do CRM.
+   *Build settings* (ou depois, em *Site configuration → Build & deploy → Build settings →
+   Configure*): **Base directory** = `aluno`, com Build command, Publish directory e Functions
+   directory **em branco** — o `aluno/netlify.toml` define tudo. Cadastre as **mesmas quatro
+   variáveis** do CRM (marque como secreta só a `SUPABASE_SECRET_KEY`).
 3. Deploy do CRM também (função `acesso-aluno` reescrita e o cartão Portal do Aluno).
 4. Nada a configurar no Supabase Auth: o portal entra com CPF e senha (sem link por e-mail).
 5. Domínio: o Netlify dá um endereço `*.netlify.app`; para um domínio próprio

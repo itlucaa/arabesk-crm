@@ -1,17 +1,18 @@
 # Portal do Aluno — "Arabesk | Meu Pilates"
-# Segundo site no Netlify, a partir do MESMO repositório:
-#   Site configuration > Build & deploy > Build settings
-#     Base directory:    (vazio — dependências instaladas pela raiz)
-#     Package directory: aluno
-# Este arquivo é lido no lugar do netlify.toml da raiz. Caminhos abaixo são
-# relativos à raiz do repositório (base directory).
+# Segundo site no Netlify, a partir do MESMO repositório do CRM:
+#   Site configuration > Build & deploy > Build settings > Configure
+#     Base directory: aluno
+#     (deixe Build command, Publish directory e Functions directory em branco:
+#      este arquivo define tudo)
+# Os caminhos abaixo são relativos à pasta aluno/. O build instala as
+# dependências da raiz do repositório (uma vez) e gera env.js/_headers.
 # Variáveis de ambiente: as mesmas do CRM (SUPABASE_URL,
 # SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, LOGIN_EMAIL_DOMAIN).
 
 [build]
-  command   = "npm run build:aluno"
-  publish   = "aluno/public"
-  functions = "aluno/functions"
+  command   = "npm run build"
+  publish   = "public"
+  functions = "functions"
 
 [build.environment]
   NODE_VERSION = "22"
