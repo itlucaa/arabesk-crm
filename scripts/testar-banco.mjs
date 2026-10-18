@@ -397,6 +397,115 @@ confere((await comoA(`select public.aluno_sessao() as r`)).rows[0].r.ok === fals
 await salvarP('admin', {});
 confere((await tenta('recep', `select public.aluno_acesso_resumo() as r`)).rows[0].r.ativos === 2, 'resumo de acessos para a configuração');
 
+console.log('\n— Portal do aluno, fase 2: feedback e avaliação');
+const aulasA = async () => (await comoA(`select public.aluno_aulas('${isoDia(-40)}','${isoDia(40)}') as r`)).rows[0].r;
+const daAula = (lista, ref) => lista.find(a => a.ref === ref);
+const fb = (quem, ck, txt, comp) => tenta(quem, `select public.feedback_aula_salvar($1,$2,$3) as r`, [ck, txt, comp]);
+confere(!(await fb('fin', 'ck-a1', 'Boa aula', true)).ok, 'financeiro não registra feedback de aula');
+confere(!(await comoA(`select public.feedback_aula_salvar('ck-a1','Eu mesmo',true)`)).ok, 'aluno não escreve feedback');
+r = await fb('prof', 'ck-a1', 'Excelente evolução na mobilidade.', false);
+confere(r.ok, 'profissional registra feedback interno', r);
+confere(daAula(await aulasA(), 'ck-a1')?.feedback === null, 'feedback não compartilhado não aparece no app');
+const nNotif = async (tipo) => (await db.query(`select count(*)::int n from public.student_notifications where client_id='al1' and tipo=$1`, [tipo])).rows[0].n;
+confere(await nNotif('feedback') === 0, 'feedback interno não gera notificação');
+await fb('prof', 'ck-a1', 'Excelente evolução na mobilidade.', true);
+confere(daAula(await aulasA(), 'ck-a1')?.feedback === 'Excelente evolução na mobilidade.' && await nNotif('feedback') === 1,
+  'marcado como compartilhável: aparece no app e notifica o aluno');
+await salvarP('admin', { feedbacks: false });
+confere(daAula(await aulasA(), 'ck-a1')?.feedback === null, 'com feedbacks desligados no portal, nada aparece');
+await salvarP('admin', {});
+confere(!JSON.stringify(await aulasA()).includes('observac'), 'anotações internas da sessão nunca saem para o app');
+
+const av = (ck, nota, com) => comoA(`select public.aluno_avaliar_aula('${ck}', ${nota}, ${com === undefined ? 'null' : `'${com}'`}) as r`);
+confere(daAula(await aulasA(), 'ck-a1')?.podeAvaliar === true && daAula(await aulasA(), 'ck-a2')?.podeAvaliar === false,
+  'só aula realizada pode ser avaliada (falta não)');
+confere(!(await av('ck-a1', 6)).ok, 'nota fora de 1 a 5 é recusada');
+r = await av('ck-a1', 5, 'Adorei a aula!');
+confere(r.ok && daAula(await aulasA(), 'ck-a1')?.avaliacao?.nota === 5 && daAula(await aulasA(), 'ck-a1')?.podeAvaliar === false, 'aluno avalia a aula uma vez', r);
+confere(!(await av('ck-a1', 3)).ok, 'não avalia a mesma aula duas vezes');
+confere(!(await av('ck-a2', 4)).ok && !(await av('ck-b1', 4)).ok, 'não avalia falta nem aula de outro aluno');
+const ficha = (await tenta('recep', `select public.aulas_app_do_cliente('al1') as r`)).rows[0].r;
+confere(ficha.avaliacoes['ck-a1']?.nota === 5 && ficha.feedbacks['ck-a1']?.compartilhado === true && ficha.podeEditar === true,
+  'equipe vê avaliação e feedback no histórico da ficha', ficha);
+const resumoAv = (await tenta('recep', `select public.portal_avaliacoes_resumo() as r`)).rows[0].r;
+confere(Number(resumoAv.media90) === 5 && resumoAv.recentes[0].aluno === 'Ana Aluna' && resumoAv.recentes[0].comentario === 'Adorei a aula!',
+  'resumo de avaliações para a equipe', resumoAv);
+confere((await comoA(`select public.portal_avaliacoes_resumo() as r`)).rows[0].r === null, 'aluno não vê as avaliações dos outros');
+
+console.log('\n— Portal do aluno, fase 2: solicitações');
+const futuras = (await aulasA()).filter(a => a.status === 'agendada');
+const [aula1, aula2] = futuras;
+const sol = (tipo, dados) => comoA(`select public.aluno_solicitar('${tipo}', '${JSON.stringify(dados)}') as r`);
+confere(!(await sol('remarcacao', { data: aula1.data, hora: aula1.hora, mensagem: 'Viagem' })).ok, 'remarcação desligada no portal: pedido recusado');
+await salvarP('admin', { remarcacoes: true });
+confere((await aulasA()).find(a => a.data === aula1.data)?.podeRemarcar === true, 'aula futura pode ser remarcada quando habilitado');
+confere(!(await sol('remarcacao', { data: aula1.data, hora: aula1.hora })).ok, 'remarcação exige o motivo');
+confere(!(await sol('remarcacao', { data: aula1.data, hora: '23:59', mensagem: 'x' })).ok, 'aula fora da agenda do aluno é recusada');
+r = await sol('remarcacao', { data: aula1.data, hora: aula1.hora, mensagem: 'Consulta médica', sugestao: 'Sexta de manhã' });
+const idRem = r.rows?.[0]?.r?.id;
+confere(r.ok && (await aulasA()).find(a => a.data === aula1.data && a.hora === aula1.hora)?.solicitacao === 'pendente', 'pedido de remarcação registrado e visível na aula', r);
+confere(!(await sol('remarcacao', { data: aula1.data, hora: aula1.hora, mensagem: 'De novo' })).ok, 'não duplica pedido para a mesma aula');
+await db.exec(`alter function app.regras_aluno(text) rename to regras_aluno_real;
+  create function app.regras_aluno(p text) returns jsonb language sql as $$ select '{"prazo_aviso_falta_horas": 100000}'::jsonb $$;`);
+confere(/antecedência/.test((await sol('remarcacao', { data: aula2.data, hora: aula2.hora, mensagem: 'x' })).erro || ''), 'respeita a antecedência mínima do contrato');
+await db.exec(`create or replace function app.regras_aluno(p text) returns jsonb language sql as $$ select '{"limite_remarcacoes_mes": 0}'::jsonb $$;`);
+confere(/limite/.test((await sol('remarcacao', { data: aula2.data, hora: aula2.hora, mensagem: 'x' })).erro || ''), 'respeita o limite mensal de remarcações do contrato');
+await db.exec(`drop function app.regras_aluno(text); alter function app.regras_aluno_real(text) rename to regras_aluno;`);
+r = await sol('renovacao', { mensagem: 'Quero renovar por mais 3 meses' });
+const idRen = r.rows?.[0]?.r?.id;
+confere(r.ok && !(await sol('renovacao', {})).ok, 'pedido de renovação (um pendente por vez)');
+confere(!(await sol('cancelamento', {})).ok, 'cancelamento exige o motivo');
+confere((await sol('cancelamento', { mensagem: 'Mudança de cidade' })).ok, 'pedido de cancelamento registrado (não cancela nada sozinho)');
+confere((await db.query(`select count(*)::int n from public.contracts where client_id='al1' and status='cancelado'`)).rows[0].n === 0
+  && (await db.query(`select data->>'status' s from public.student_plans where id='pl-al1'`)).rows[0].s === 'ativo', 'plano continua ativo até a clínica decidir');
+r = await comoA(`select public.aluno_cancelar_solicitacao('${idRen}')`);
+confere(r.ok && (await comoA(`select public.aluno_solicitacoes() as r`)).rows[0].r.length === 3, 'aluno desiste do próprio pedido; lista as três solicitações');
+await db.query(`insert into public.student_requests (id, client_id, tipo, mensagem) values ('sol-b', 'al2', 'renovacao', 'do Beto')`);
+confere(!(await comoA(`select public.aluno_cancelar_solicitacao('sol-b')`)).ok && !(await comoA(`select public.aluno_solicitacoes() as r`)).rows[0].r.some(s => s.id === 'sol-b'),
+  'aluno não vê nem mexe em pedido de outro');
+const pend = (await tenta('recep', `select public.portal_solicitacoes('pendente') as r`)).rows[0].r;
+confere(pend.filter(s => s.clientId === 'al1').length === 2 && pend.some(s => s.tipo === 'remarcacao' && s.sugestao === 'Sexta de manhã'), 'equipe vê os pedidos pendentes', pend.map(s => s.tipo));
+confere(!(await tenta('prof', `select public.portal_solicitacao_responder('${idRem}','aprovada','ok')`)).ok, 'profissional sem Pilates/Clientes: editar não responde');
+confere(!(await tenta('recep', `select public.portal_solicitacao_responder('${idRem}','recusada','')`)).ok, 'recusa exige explicação ao aluno');
+r = await tenta('recep', `select public.portal_solicitacao_responder('${idRem}','aprovada','Remarcada para sexta 07:00.')`);
+confere(r.ok && await nNotif('solicitacao') === 1 && (await aulasA()).find(a => a.data === aula1.data && a.hora === aula1.hora)?.solicitacao === 'aprovada',
+  'recepção aprova; aluno é notificado e vê na aula', r);
+confere(!(await tenta('recep', `select public.portal_solicitacao_responder('${idRem}','recusada','x')`)).ok, 'pedido já respondido não muda');
+confere((await comoA(`select public.portal_solicitacoes('pendente') as r`)).rows[0].r === null, 'aluno não lista pedidos da clínica');
+await salvarP('admin', {});
+
+console.log('\n— Portal do aluno, fase 2: notificações');
+await db.query(`insert into public.appointments (id, data) values ('ag-al1', $1), ('ag-c1', $2)`, [
+  JSON.stringify({ date: isoDia(10), start: '15:00', duration: 50, clientId: 'al1', staffId: 's-admin', roomId: 'r2', serviceId: 'sv1', status: 'agendado' }),
+  JSON.stringify({ date: isoDia(10), start: '17:00', duration: 50, clientId: 'c1', staffId: 's-prof', roomId: 'r1', serviceId: 'sv1', status: 'agendado' })]);
+r = await tenta('recep', `update public.appointments set data = data || '{"start":"16:00"}' where id in ('ag-al1','ag-c1')`);
+confere(r.ok && r.n === 2, 'equipe muda o horário de duas aulas na agenda', r);
+confere(await nNotif('agenda') === 1 && (await db.query(`select texto from public.student_notifications where tipo='agenda'`)).rows[0].texto.includes('16:00'),
+  'mudança de horário na agenda notifica o aluno');
+confere((await db.query(`select count(*)::int n from public.student_notifications where client_id='c1'`)).rows[0].n === 0, 'cliente sem conta no portal não acumula notificações');
+await tenta('recep', `update public.appointments set data = data || '{"status":"cancelado"}' where id='ag-al1'`);
+confere(await nNotif('agenda') === 2, 'aula cancelada notifica o aluno');
+await tenta('fin', `update public.receivables set data = data || '{"status":"pago"}' where id='r-a2'`);
+confere(await nNotif('pagamento') === 1, 'pagamento confirmado notifica o aluno');
+confere(!(await tenta('recep', `select public.portal_comunicado_salvar('Aviso','Texto',null)`)).ok, 'só o administrador publica comunicados');
+confere(!(await tenta('admin', `select public.portal_comunicado_salvar('Aviso','Texto','2020-01-01')`)).ok, 'comunicado não vence no passado');
+r = await tenta('admin', `select public.portal_comunicado_salvar('Feriado','A clínica fecha na sexta.',null) as r`);
+confere(r.ok && (await tenta('admin', `select public.portal_comunicados() as r`)).rows[0].r.length === 1, 'administrador publica comunicado');
+let N = (await comoA(`select public.aluno_notificacoes() as r`)).rows[0].r;
+confere(N.ativo && N.naoLidas === 6 && N.itens.length === 6 && N.itens.some(i => i.tipo === 'comunicado' && i.nova) && Array.isArray(N.lembretes),
+  'central do aluno: eventos, comunicados e contador de não lidas', { naoLidas: N.naoLidas, n: N.itens.length });
+confere((await comoA(`select public.aluno_sessao() as r`)).rows[0].r.naoLidas === 6, 'contador também vem na sessão');
+await comoA(`select public.aluno_notificacoes_lidas()`);
+N = (await comoA(`select public.aluno_notificacoes() as r`)).rows[0].r;
+confere(N.naoLidas === 0 && N.itens.every(i => !i.nova), 'marcar como lidas zera o contador');
+await salvarP('admin', { notificacoes: false });
+confere((await comoA(`select public.aluno_notificacoes() as r`)).rows[0].r.ativo === false, 'central desligada nas configurações');
+await salvarP('admin', {});
+await tenta('admin', `select public.portal_comunicado_excluir('${r.rows[0].r.id}')`);
+confere((await tenta('admin', `select public.portal_comunicados() as r`)).rows[0].r.length === 0, 'administrador remove comunicado');
+confere(!(await comoA(`select * from public.student_notifications`)).ok && !(await comoA(`select * from public.class_ratings`)).ok
+  && !(await tenta('recep', `select * from public.student_requests`)).ok, 'tabelas novas sem acesso direto pela API');
+
 }
 
 console.log('\n— Primeiro administrador');

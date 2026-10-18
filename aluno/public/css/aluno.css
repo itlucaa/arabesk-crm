@@ -175,9 +175,13 @@ a.btn{text-decoration:none; justify-content:center;}
 
 .portal-lista{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px;}
 .portal-aula{
-  display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:var(--r-sm);
+  padding:10px 12px; border-radius:var(--r-sm);
   background:rgba(255,255,255,.62); border:1px solid rgba(var(--preto-rgb),.06);
 }
+.portal-aula-linha{display:flex; align-items:center; gap:12px;}
+.portal-aula-extras{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0 2px 58px;}
+.portal-aula-extras:empty{display:none;}
+@media (max-width:420px){ .portal-aula-extras{margin-left:0;} }
 .portal-aula-data{
   min-width:46px; text-align:center; padding:5px 0; border-radius:var(--r-xs);
   background:rgba(var(--verde-rgb),.1); color:var(--verde-escuro); line-height:1.05;
@@ -229,3 +233,51 @@ a.btn{text-decoration:none; justify-content:center;}
 #modal-overlay .foto-editor{flex-direction:column; text-align:center;}
 #modal-overlay .foto-acoes{align-items:center;}
 #modal-overlay .foto-zoom{width:100%;}
+
+/* ---------- fase 2: notificações, avaliações e solicitações ---------- */
+.portal-topo-acoes{display:flex; align-items:center; gap:10px;}
+.portal-sino{
+  position:relative; width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  background:var(--vidro-1); border:1px solid var(--borda-vidro); color:var(--verde-escuro); cursor:pointer;
+  box-shadow:var(--brilho), var(--sombra-1); transition:transform .18s var(--mola);
+}
+.portal-sino:active{transform:scale(.92);}
+.portal-sino-num{
+  position:absolute; top:-3px; right:-3px; min-width:18px; height:18px; padding:0 5px; border-radius:var(--r-pilula);
+  background:var(--vermelho); color:#fff; font-size:11px; font-weight:700; line-height:18px; text-align:center;
+  box-shadow:0 0 0 2px #fff;
+}
+.portal-feedback{
+  width:100%; padding:10px 12px; border-radius:var(--r-sm); font-size:13.5px;
+  background:linear-gradient(160deg, rgba(var(--verde-rgb),.12), rgba(255,255,255,.7)); border:1px solid rgba(var(--verde-rgb),.25);
+}
+.portal-feedback b{display:block; font-size:12px; color:var(--verde-escuro); margin-bottom:2px;}
+.portal-feedback p{margin:0; line-height:1.5;}
+.portal-avaliado{font-size:12.5px; color:var(--cinza-texto);}
+.portal-estrelas{color:#D9A441; letter-spacing:1px;}
+.portal-estrelas .apagadas{color:rgba(var(--preto-rgb),.15);}
+.portal-estrelas-escolha{display:flex; justify-content:center; gap:6px; margin:4px 0 18px;}
+.portal-estrelas-escolha button{
+  width:48px; height:48px; border-radius:50%; border:1px solid var(--borda-vidro); background:var(--vidro-1);
+  font-size:26px; line-height:1; color:rgba(var(--preto-rgb),.18); cursor:pointer;
+  transition:transform .18s var(--mola), color .15s var(--saida), background .15s var(--saida);
+}
+.portal-estrelas-escolha button.on{color:#D9A441; background:rgba(217,164,65,.12); border-color:rgba(217,164,65,.4);}
+.portal-estrelas-escolha button:active{transform:scale(.9);}
+.portal-solicitacao{padding:12px 14px; border-radius:var(--r-sm); background:rgba(255,255,255,.62); border:1px solid rgba(var(--preto-rgb),.06);}
+.portal-solicitacao .portal-card-cab{margin-bottom:4px;}
+.portal-solicitacao .portal-link{margin-top:6px;}
+.portal-resposta{font-size:13.5px; margin:6px 0; line-height:1.5;}
+.portal-check{display:flex; gap:8px; align-items:flex-start; font-size:13.5px; line-height:1.45; margin:4px 0 8px; cursor:pointer;}
+.portal-check input{width:auto; margin-top:3px; flex-shrink:0;}
+.portal-notif{display:flex; gap:12px; padding:12px 14px; border-radius:var(--r-sm);
+  background:rgba(255,255,255,.62); border:1px solid rgba(var(--preto-rgb),.06);}
+.portal-notif.nova{border-color:rgba(var(--verde-rgb),.5); background:linear-gradient(90deg, rgba(var(--verde-rgb),.12), rgba(255,255,255,.75));}
+.portal-notif.lembrete{border-style:dashed;}
+.portal-notif-icone{font-size:20px; line-height:1.2;}
+.portal-notif-corpo{flex:1; min-width:0;}
+.portal-notif-tit{font-weight:600; font-size:14.5px;}
+.portal-notif-txt{font-size:13.5px; color:var(--cinza-texto); margin-top:2px; line-height:1.45;}
+.portal-notif-rodape{display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; color:var(--cinza-texto); margin-top:6px;}
+.portal-notif-rodape .portal-link{margin:0; padding:0; font-size:13px;}
+.portal-solicitacao .pill, .portal-aula .pill{white-space:nowrap;}

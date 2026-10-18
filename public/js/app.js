@@ -1429,7 +1429,7 @@ function linhaDoTempo(clientId){
     .forEach(e => eventos.push({
       data: String(e.data||'').slice(0,10), hora: e.hora||'',
       tipo: e.tipo||'nota', titulo: e.titulo||TIPOS_EVENTO[e.tipo]||'Registro',
-      descricao: e.descricao||'', staffId: e.staffId
+      descricao: e.descricao||'', staffId: e.staffId, referenciaId: e.referenciaId||''
     }));
 
   const ehAvaliacao = (t)=> t === 'avaliacao_inicial' || t === 'reavaliacao';
@@ -1821,6 +1821,7 @@ function openClientModal(id){
             <div class="evento-data">${formatDateBR(e.data)}${e.hora?' · '+escapeHtml(e.hora):''}${prof?' · '+escapeHtml(prof.name):''}</div>
             <div class="evento-titulo">${escapeHtml(e.titulo)}</div>
             ${e.descricao?`<div class="evento-desc">${escapeHtml(e.descricao)}</div>`:''}
+            ${e.tipo==='aula_pilates' && e.referenciaId ? `<div class="evento-app" data-checkin="${escapeAttr(e.referenciaId)}"></div>` : ''}
           </div>`;
         }).join('') + '</div>';
 
@@ -1974,6 +1975,8 @@ function openClientModal(id){
     } : null
   });
   if(id && typeof pintarContratosDaFicha === 'function') pintarContratosDaFicha(id);
+  /* Feedback do profissional e avaliação do aluno em cada aula (portal-aluno.js) */
+  if(id && typeof pintarAppNaFicha === 'function') pintarAppNaFicha(id);
 }
 
 function podeExcluirCliente(id){
@@ -4120,6 +4123,8 @@ function trocarAbaPilates(nome){
     .forEach(p => p.classList.toggle('active', p.dataset.pilpainel === nome));
   if(nome === 'painel') renderPainelPilates();
   if(nome === 'alunos') renderPlanosAluno();
+  /* Solicitações e avaliações do app do aluno (portal-aluno.js) */
+  if(nome === 'app' && typeof renderAppAlunoPilates === 'function') renderAppAlunoPilates();
 }
 
 function iniciais(nome){
@@ -4464,7 +4469,11 @@ function openCheckinModal(clientId, contexto){
 
       <div id="ck-aviso" class="agenda-rule-note">Escolha o aluno para ver o saldo.</div>
       <div class="field"><label>Observações da sessão</label>
-        <textarea id="f-ck-obs" rows="2" maxlength="2000" placeholder="O que foi trabalhado, intercorrências..."></textarea></div>
+        <textarea id="f-ck-obs" rows="2" maxlength="2000" placeholder="O que foi trabalhado, intercorrências..."></textarea>
+        <p class="password-hint">Anotação interna: nunca aparece no app do aluno.</p></div>
+      <div class="field"><label for="f-ck-feedback">Feedback para o aluno (opcional)</label>
+        <textarea id="f-ck-feedback" rows="2" maxlength="1000" placeholder="Ex.: Excelente evolução na mobilidade."></textarea>
+        <label class="ck-compartilhar"><input type="checkbox" id="f-ck-compartilhar"> Mostrar este feedback no app do aluno</label></div>
     `,
     onSave: ()=> registrarCheckinNoServidor(ctx)
   });
@@ -4544,6 +4553,14 @@ async function registrarCheckinNoServidor(ctx){
   incorporarRegistro('checkins', resp.dados.checkin);
   incorporarRegistro('timeline', resp.dados.timeline);
   if(resp.dados.plano) incorporarRegistro('studentPlans', resp.dados.plano);
+
+  /* Feedback ao aluno: só vai para o app se marcado como compartilhável. */
+  const feedback = (document.getElementById('f-ck-feedback')?.value || '').trim();
+  if(feedback){
+    const rf = await rpc('feedback_aula_salvar', {p_checkin: resp.dados.checkin.id, p_texto: feedback,
+      p_compartilhado: !!document.getElementById('f-ck-compartilhar')?.checked});
+    if(!rf.ok) alert('A presença foi registrada, mas o feedback não: ' + rf.erro);
+  }
 
   closeModal();
   if(document.getElementById('view-pilates').classList.contains('active')) renderPilates();
@@ -5230,6 +5247,9 @@ function openConfigPilatesModal(){
 function renderPilates(){
   renderPainelPilates();
   renderPlanosAluno();
+  /* Contador de pedidos do app na aba (portal-aluno.js); a aba aberta se redesenha. */
+  if(typeof atualizarPendentesApp === 'function') atualizarPendentesApp();
+  if(abaPilatesAtiva === 'app' && typeof renderAppAlunoPilates === 'function') renderAppAlunoPilates();
   const plans=DB.pilatesPlans||[], classes=DB.pilatesClasses||[], contracts=DB.pilatesContracts||[];
   const podeCriar = hasPermission('pilates','criar'), podeExcluir = hasPermission('pilates','excluir');
   ['btn-novo-plano-aluno','btn-checkin-rapido','btn-scanner','btn-nova-turma-pilates']

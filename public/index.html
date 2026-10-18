@@ -426,10 +426,11 @@
           </div>
         </div>
 
-        <div class="abas" id="abas-pilates" style="max-width:520px;">
+        <div class="abas" id="abas-pilates" style="max-width:660px;">
           <button type="button" data-pil="painel" class="active" onclick="trocarAbaPilates('painel')">Painel</button>
           <button type="button" data-pil="alunos" onclick="trocarAbaPilates('alunos')">Alunos</button>
           <button type="button" data-pil="catalogo" onclick="trocarAbaPilates('catalogo')">Catálogo</button>
+          <button type="button" data-pil="app" onclick="trocarAbaPilates('app')">App do aluno <span class="aba-contador" id="pil-app-qtd" hidden></span></button>
         </div>
 
         <!-- ---------- PAINEL ---------- -->
@@ -442,6 +443,9 @@
           </div>
           <div id="pil-alertas"></div>
         </div>
+
+        <!-- ---------- APP DO ALUNO: solicitações e avaliações ---------- -->
+        <div class="pil-painel" data-pilpainel="app"><div id="pil-app"></div></div>
 
         <!-- ---------- ALUNOS ---------- -->
         <div class="pil-painel" data-pilpainel="alunos">
@@ -794,6 +798,17 @@
           <div id="portal-config"></div>
           <button class="btn btn-primary" id="btn-salvar-portal">Salvar configurações do portal</button>
           <div id="portal-config-status" style="margin-top:12px" aria-live="polite"></div>
+
+          <div class="pol-cat">
+            <h4>Comunicados no app</h4>
+            <p class="password-hint">Aparecem na central de notificações de todos os alunos até a data final (ou até você remover).</p>
+            <div class="field"><label for="com-titulo">Título</label><input id="com-titulo" maxlength="120" placeholder="Ex.: Feriado de 15 de novembro"></div>
+            <div class="field"><label for="com-texto">Texto</label><textarea id="com-texto" rows="3" maxlength="1000"></textarea></div>
+            <div class="field" style="max-width:240px"><label for="com-expira">Mostrar até (opcional)</label><input type="date" id="com-expira"></div>
+            <button class="btn btn-ghost" id="btn-publicar-comunicado">Publicar comunicado</button>
+            <div id="com-status" style="margin-top:10px" aria-live="polite"></div>
+            <div id="com-lista"></div>
+          </div>
         </div>
 
         <div class="card" id="permissions-config-card" style="padding:20px;margin-top:18px">

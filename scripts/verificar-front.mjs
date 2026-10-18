@@ -27,6 +27,10 @@ function criarSupabaseFalso() {
   const armazenamento = { enviados: [], removidos: [] };
   const felicitacoes = [];
   const acessosAluno = {};
+  /* Fase 2 do portal: feedbacks, avaliações, solicitações e comunicados. */
+  const feedbacks = {}, avaliacoes = {}, comunicados = [];
+  const solicitacoes = [{ id: 'sol1', tipo: 'remarcacao', status: 'pendente', clientId: 'x', aluno: 'Aluna do App', aulaData: '2026-10-22',
+    aulaHora: '07:00', sugestao: 'Sexta cedo', mensagem: 'Consulta médica', criadaEm: '2026-10-18T12:00:00Z' }];
   const popupVistos = new Set();
   /* "Hoje" fixo para as regras de aniversário simuladas. */
   const HOJE = '2026-10-18';
@@ -112,6 +116,27 @@ function criarSupabaseFalso() {
     registrar_felicitacao: (a) => { felicitacoes.push(a); return null; },
     aluno_acesso_status: ({ p_client_id }) => ({ status: acessosAluno[p_client_id]?.status || 'pendente', ativadoEm: null, ultimoAcesso: null,
       codigoPendente: !!acessosAluno[p_client_id]?.codigo, codigoExpira: acessosAluno[p_client_id]?.codigo ? '2026-10-19T15:00:00Z' : null }),
+    feedback_aula_salvar: ({ p_checkin, p_texto, p_compartilhado }) => {
+      if (!String(p_texto || '').trim()) { delete feedbacks[p_checkin]; return null; }
+      feedbacks[p_checkin] = { texto: p_texto.trim(), compartilhado: !!p_compartilhado };
+      return feedbacks[p_checkin];
+    },
+    aulas_app_do_cliente: () => ({ podeEditar: true, feedbacks: JSON.parse(JSON.stringify(feedbacks)), avaliacoes: JSON.parse(JSON.stringify(avaliacoes)) }),
+    portal_solicitacoes: ({ p_situacao }) => solicitacoes.filter(x => p_situacao === 'todas' || x.status === 'pendente'),
+    portal_solicitacao_responder: ({ p_id, p_status, p_resposta }) => {
+      if (p_status === 'recusada' && !String(p_resposta || '').trim()) throw new Error('Explique ao aluno o motivo da recusa.');
+      const x = solicitacoes.find(y => y.id === p_id); x.status = p_status; x.resposta = p_resposta; return { id: x.id, status: x.status };
+    },
+    portal_avaliacoes_resumo: () => ({ media90: 4.5, total90: 2, recentes: [
+      { nota: 5, comentario: 'Adorei a aula!', em: '2026-10-18T12:00:00Z', aluno: 'Aluna do App', aula: '17/10 às 07:00', profissional: 'Paulo Fisio' },
+      { nota: 4, comentario: null, em: '2026-10-17T12:00:00Z', aluno: 'Outro Aluno', aula: '16/10 às 08:00', profissional: null }] }),
+    portal_comunicados: () => JSON.parse(JSON.stringify(comunicados)),
+    portal_comunicado_salvar: ({ p_titulo, p_texto, p_expira }) => {
+      if (!String(p_titulo || '').trim() || !String(p_texto || '').trim()) throw new Error('Preencha o título e o texto do comunicado.');
+      const c = { id: 'com' + (comunicados.length + 1), titulo: p_titulo, texto: p_texto, expiraEm: p_expira, em: '2026-10-18T12:00:00Z', vigente: true };
+      comunicados.unshift(c); return { id: c.id };
+    },
+    portal_comunicado_excluir: ({ p_id }) => { comunicados.splice(comunicados.findIndex(c => c.id === p_id), 1); return null; },
     aluno_acesso_resumo: () => ({ ativos: 0, suspensos: Object.values(acessosAluno).filter(a => a.status === 'suspenso').length,
       aguardando: Object.values(acessosAluno).filter(a => a.codigo).length }),
     salvar_config: ({ p_chave, p_valor }) => {
@@ -123,7 +148,7 @@ function criarSupabaseFalso() {
       const id = 'ck' + Math.random().toString(36).slice(2);
       const ck = { ...dados, consumiuAula: dados.situacao === 'presente' && !!dados.planoAlunoId };
       tab('checkins').push({ id, data: ck });
-      const tl = { clientId: dados.clientId, data: dados.data, tipo: 'aula_pilates', titulo: 'Presente' };
+      const tl = { clientId: dados.clientId, data: dados.data, tipo: 'aula_pilates', titulo: 'Presente', referenciaId: id };
       const tlId = 'tl' + id; tab('timeline').push({ id: tlId, data: tl });
       let plano = null;
       if (dados.planoAlunoId) {
@@ -293,7 +318,7 @@ function criarSupabaseFalso() {
     return [400, { erro: 'ação não simulada' }];
   }
 
-  return { cliente, tabelas, api, politicas, armazenamento, felicitacoes, acessosAluno };
+  return { cliente, tabelas, api, politicas, armazenamento, felicitacoes, acessosAluno, feedbacks, avaliacoes, solicitacoes, comunicados };
 }
 
 /* ---------------- montagem da página ---------------- */
@@ -750,6 +775,47 @@ $('portal-zap').value = '(86) 99999-0000'; $('portal-zap').dispatchEvent(new w.E
 clicar($('btn-salvar-portal')); await espera(40);
 confere(falso.tabelas.app_config.find(c => c.chave === 'studentPortalSettings')?.valor.whatsapp === '(86) 99999-0000' && /salvas/.test($('portal-config-status').textContent),
   'configurações do portal gravadas');
+
+console.log('\n— Portal do Aluno, fase 2 (lado da clínica)');
+w.switchView('pilates'); await espera(30);
+w.openCheckinModal('cx05'); await espera(30);
+confere(/nunca aparece no app/.test($('modal-body').textContent) && !!$('f-ck-feedback'), 'check-in separa anotação interna do feedback ao aluno');
+preencher('f-ck-hora', '06:30'); $('f-ck-feedback').value = 'Excelente evolução na mobilidade.'; $('f-ck-compartilhar').checked = true;
+await salvarModal(); await espera(60);
+const ckNovo = falso.tabelas.checkins.at(-1).id;
+confere(falso.feedbacks[ckNovo]?.compartilhado === true && /mobilidade/.test(falso.feedbacks[ckNovo].texto), 'feedback compartilhável gravado junto com a presença');
+falso.avaliacoes[ckNovo] = { nota: 4, comentario: 'Muito boa!' };
+await w.recarregarTabela('timeline'); await espera(400);
+w.openClientModal('cx05'); await espera(80);
+const evApp = () => d.querySelector(`#modal-body .evento-app[data-checkin="${ckNovo}"]`);
+confere(/Visível no app/.test(evApp()?.textContent || '') && /Muito boa!/.test(evApp().textContent) && evApp().querySelector('.estrelas'),
+  'histórico da ficha mostra o feedback e a avaliação do aluno', evApp()?.textContent);
+clicar([...evApp().querySelectorAll('button')].find(b => /Editar feedback/.test(b.textContent))); await espera(20);
+evApp().querySelector('textarea').value = 'Continue trabalhando a respiração.'; evApp().querySelector('input[type=checkbox]').checked = false;
+clicar([...evApp().querySelectorAll('button')].find(b => /Salvar/.test(b.textContent))); await espera(60);
+confere(falso.feedbacks[ckNovo].compartilhado === false && /Só interno/.test(evApp().textContent), 'feedback editado na própria ficha (agora só interno)');
+w.closeModal();
+w.switchView('pilates'); await espera(60);
+confere($('pil-app-qtd').textContent === '1' && !$('pil-app-qtd').hidden, 'aba App do aluno mostra quantos pedidos aguardam');
+w.trocarAbaPilates('app'); await espera(80);
+confere(/Remarcação de aula/.test($('pil-app').textContent) && /Sexta cedo/.test($('pil-app').textContent) && /não muda a agenda/.test($('pil-app').textContent),
+  'pedido de remarcação com motivo, preferência e o aviso sobre a agenda');
+confere(/4,5/.test($('pil-app').textContent) && /Adorei a aula!/.test($('pil-app').textContent), 'avaliações com média e comentários');
+const itemSol = () => d.querySelector('#pil-app [data-sol="sol1"]');
+clicar([...itemSol().querySelectorAll('button')].find(b => /Recusar/.test(b.textContent))); await espera(40);
+confere(/motivo da recusa/.test(itemSol().querySelector('.agenda-rule-error').textContent), 'recusar exige uma resposta ao aluno');
+itemSol().querySelector('textarea').value = 'Remarcada para sexta 07:00.';
+clicar([...itemSol().querySelectorAll('button')].find(b => /Aprovar/.test(b.textContent))); await espera(80);
+confere(falso.solicitacoes[0].status === 'aprovada' && /Nenhum pedido aguardando/.test($('pil-app').textContent) && $('pil-app-qtd').hidden,
+  'aprovar responde o aluno e tira o pedido da fila');
+w.switchView('configuracoes'); await espera(60);
+confere(d.querySelectorAll('#portal-config [data-portal-opcao]').length === 9 && !/Em preparação/.test($('portal-config').textContent),
+  'opções da fase 2 ativas nas configurações (inclui renovação/cancelamento)');
+preencher('com-titulo', 'Feriado'); $('com-texto').value = 'A clínica fecha na sexta.';
+clicar($('btn-publicar-comunicado')); await espera(60);
+confere(falso.comunicados.length === 1 && /Feriado/.test($('com-lista').textContent) && /No app/.test($('com-lista').textContent), 'administrador publica comunicado no app');
+clicar([...$('com-lista').querySelectorAll('button')].find(b => /Remover/.test(b.textContent))); await espera(60);
+confere(falso.comunicados.length === 0, 'administrador remove comunicado');
 
 console.log('\n— Erros de JavaScript');
 confere(erros.length === 0, 'nenhum erro de JavaScript durante o roteiro', erros);

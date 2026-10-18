@@ -338,11 +338,25 @@ senha, privacidade, instalar o app, sair) · "Falar com a Arabesk" e WhatsApp of
 | `aluno_resumo`, `aluno_aulas`, `aluno_financeiro`, `aluno_plano`, `aluno_perfil` | Leituras do aluno da sessão. |
 | `aluno_ativacao_validar` / `_concluir`, `aluno_contato_servidor`, `aluno_contrato_arquivo` | Só pelas funções do servidor (chave secreta). |
 
-### Ainda não (fase 2)
-Avaliação das aulas, feedback compartilhável do profissional, pedidos de remarcação/renovação/
-cancelamento para aprovação no CRM e central de notificações (as chaves já existem nas
-configurações, marcadas "em preparação"). **Pagamento online** depende de contratar um provedor de
-cobrança: sem ele o botão "Pagar agora" não aparece e a opção fica travada.
+### Fase 2 — feedback, avaliações, solicitações e notificações
+Implantação: **SQL Editor** → `supabase/migrations/20261023000000_portal_aluno_fase2.sql` e deploy
+(os dois sites). Desfazer: `supabase/rollback/20261023000000_portal_aluno_fase2.down.sql` (apaga
+feedbacks, avaliações, pedidos, notificações e comunicados — leia o topo).
+
+| Recurso | Na clínica (CRM) | No app do aluno |
+|---|---|---|
+| Feedback do profissional | Check-in: "Feedback para o aluno" + **Mostrar no app do aluno**; ou no Histórico da ficha, em cada aula (💬). "Observações da sessão" continuam internas. | Aparece na aula só se marcado como compartilhável |
+| Avaliação da aula | Histórico da ficha e **Pilates › App do aluno** (média de 90 dias e comentários) | 1 a 5 estrelas + comentário, uma vez por aula realizada, até 30 dias |
+| Remarcação | **Pilates › App do aluno**: aprovar/recusar (recusa exige resposta). Aprovar **não muda a agenda**. | Pedido numa aula futura; respeita antecedência e limite mensal do contrato |
+| Renovação / cancelamento | Mesma fila. Nada é renovado ou cancelado sozinho. | Pedido em Meu Plano (cancelamento pede motivo e ciência) |
+| Notificações | Geradas por eventos: horário alterado ou aula cancelada na agenda, pagamento confirmado, resposta a pedido, novo feedback compartilhado. **Comunicados** em Configurações › Portal do Aluno. | Sino com contador; lembretes de aula nas próximas 24 h, vencimento e fim do plano |
+
+Opções em Configurações › Portal do Aluno: avaliações, feedbacks, remarcações (desligada por
+padrão), renovação/cancelamento e notificações. Tabelas novas (`class_feedbacks`, `class_ratings`,
+`student_requests`, `student_notifications`, `portal_announcements`) sem acesso direto pela API.
+
+**Ainda não:** notificações push no celular (exigem serviço de envio e autorização do aluno) e
+**pagamento online** (depende de contratar um provedor de cobrança).
 
 ## Pendências conhecidas
 

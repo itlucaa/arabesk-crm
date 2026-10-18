@@ -2038,3 +2038,36 @@ button.link-ficha:hover{color:var(--verde-escuro); text-decoration:underline; te
 .acesso-passos{margin:0 0 12px; padding-left:20px; font-size:13px; line-height:1.55;}
 .acesso-botoes{display:flex; flex-direction:column; gap:9px;}
 .acesso-botoes .btn{justify-content:center;}
+
+/* =========================================================
+   Portal do Aluno, fase 2 (lado da clínica)
+   ========================================================= */
+.aba-contador{
+  display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 5px;
+  margin-left:4px; border-radius:var(--r-pilula); background:var(--vermelho); color:#fff; font-size:11px; font-weight:700;
+}
+.aba-contador[hidden]{display:none;}
+.ck-compartilhar{display:flex; align-items:center; gap:8px; margin-top:8px; font-weight:560;}
+.ck-compartilhar input{width:auto; margin:0;}
+.estrelas{color:#D9A441; letter-spacing:1px; white-space:nowrap;}
+.estrelas .apagadas{color:rgba(var(--preto-rgb),.15);}
+.evento-app:empty{display:none;}
+.evento-app{margin-top:8px; display:flex; flex-direction:column; align-items:flex-start; gap:6px;}
+.evento-avaliacao, .evento-feedback{font-size:12.5px; line-height:1.5;}
+.evento-feedback .pill{margin-right:6px; font-size:11px; padding:2px 8px;}
+.evento-feedback small{color:var(--cinza-texto);}
+.evento-feedback-form{width:100%;}
+.evento-feedback-botoes, .app-resposta-botoes{display:flex; gap:8px; margin-top:6px;}
+.app-card{padding:18px; margin-bottom:18px;}
+.app-card h3{font-size:15px; margin:0;}
+.app-media{font-size:13px; display:inline-flex; align-items:center; gap:6px;}
+.app-media small{color:var(--cinza-texto);}
+.app-lista{list-style:none; margin:12px 0 0; padding:0; display:flex; flex-direction:column; gap:10px;}
+.app-item{padding:12px 14px; border-radius:var(--r-sm); background:rgba(255,255,255,.6); border:1px solid rgba(var(--preto-rgb),.06);}
+.app-item.encerrado{opacity:.6;}
+.app-item-cab{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;}
+.app-item-tipo{font-size:13px; font-weight:590; color:var(--verde-escuro); margin-top:4px;}
+.app-item-txt{font-size:13px; margin-top:6px; line-height:1.5;}
+.app-item-rodape{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;
+  font-size:12px; color:var(--cinza-texto); margin-top:8px;}
+.app-resposta{margin-top:10px; padding-top:10px; border-top:1px dashed var(--cinza-linha);}

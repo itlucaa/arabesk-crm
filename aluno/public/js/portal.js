@@ -21,7 +21,7 @@ const sb = CONFIG_OK
 
 const URL_CONTATO_PADRAO = 'https://arabesk-saude.htmly.com.br/';
 const INATIVIDADE_MS = 30 * 60 * 1000;
-const TELAS = ['inicio', 'aulas', 'financeiro', 'plano', 'perfil'];
+const TELAS = ['inicio', 'aulas', 'financeiro', 'plano', 'perfil', 'notificacoes'];
 
 /* ---------- utilidades (os nomes são os que fotos.js espera) ---------- */
 function escapeHtml(v){
@@ -286,6 +286,7 @@ async function abrirSessao(boasVindas){
   SESSAO = r.dados;
   aplicarContatos();
   pintarAvatarTopo();
+  atualizarSino(SESSAO.naoLidas);
   mostrar('portal');
   if(!TELAS.includes(rotaAtual())) history.replaceState(null, '', '#/inicio');
   renderRota();
@@ -330,7 +331,8 @@ function renderRota(){
     if(b.dataset.tela === tela) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   window.scrollTo(0, 0);
-  ({inicio:renderInicio, aulas:renderAulas, financeiro:renderFinanceiro, plano:renderPlano, perfil:renderPerfil})[tela]();
+  ({inicio:renderInicio, aulas:renderAulas, financeiro:renderFinanceiro, plano:renderPlano, perfil:renderPerfil,
+    notificacoes:renderNotificacoes})[tela]();
 }
 
 function secao(tela){ return document.querySelector(`#portal-conteudo .tela[data-tela="${tela}"]`); }
@@ -381,6 +383,7 @@ function renderInicio(){
       <p>Que bom ter você por aqui. Vamos acompanhar sua jornada de movimento?</p></div>`;
   carregar('inicio', () => rpc('aluno_resumo'), d => {
     const pl = d.plano, au = d.aulas || {}, fin = d.financeiro || {}, px = d.proximaAula;
+    if(d.naoLidas !== undefined) atualizarSino(d.naoLidas);
     secao('inicio').innerHTML = cab + `
       <div class="portal-grade">
         <article class="card portal-card">
@@ -495,12 +498,15 @@ function htmlListaAulas(itens){
   const titulo = diaAulas ? dataLonga(diaAulas) : 'Aulas do mês';
   const corpo = lista.length ? `<ul class="portal-lista">${lista.map(i => `
       <li class="portal-aula st-${escapeAttr(i.status)}">
-        <div class="portal-aula-data"><b>${dataDe(i.data).getDate()}</b><span>${DIAS_CURTOS[dataDe(i.data).getDay()]}</span></div>
-        <div class="portal-aula-info">
-          <div class="portal-aula-tit">${escapeHtml(i.hora || 'Horário a confirmar')} · ${escapeHtml(i.modalidade || 'Pilates')}</div>
-          <div class="portal-aula-sub">${[i.instrutor ? 'com ' + i.instrutor : '', i.origem === 'turma' && i.detalhe ? 'Turma ' + i.detalhe : ''].filter(Boolean).map(escapeHtml).join(' · ')}</div>
+        <div class="portal-aula-linha">
+          <div class="portal-aula-data"><b>${dataDe(i.data).getDate()}</b><span>${DIAS_CURTOS[dataDe(i.data).getDay()]}</span></div>
+          <div class="portal-aula-info">
+            <div class="portal-aula-tit">${escapeHtml(i.hora || 'Horário a confirmar')} · ${escapeHtml(i.modalidade || 'Pilates')}</div>
+            <div class="portal-aula-sub">${[i.instrutor ? 'com ' + i.instrutor : '', i.origem === 'turma' && i.detalhe ? 'Turma ' + i.detalhe : ''].filter(Boolean).map(escapeHtml).join(' · ')}</div>
+          </div>
+          ${pill(SIT_AULA, i.status, i.status === 'falta' && i.detalhe ? i.detalhe : null)}
         </div>
-        ${pill(SIT_AULA, i.status, i.status === 'falta' && i.detalhe ? i.detalhe : null)}
+        ${htmlExtrasAula(i)}
       </li>`).join('')}</ul>`
     : `<p class="portal-vazio-txt">${diaAulas ? 'Nenhuma aula neste dia.' : 'Nenhuma aula registrada neste mês.'}</p>`;
   return `<div class="card portal-card">
@@ -508,7 +514,7 @@ function htmlListaAulas(itens){
       ${diaAulas ? '<button type="button" class="portal-link" data-acao="dia-aulas" data-dia="">Ver o mês todo</button>' : ''}</div>
     ${corpo}
     <p class="password-hint">Faltas e reposições seguem as regras do seu contrato (veja em Meu Plano).
-      Para remarcar, fale com a recepção.</p>
+      ${config().remarcacoes ? 'Remarcações são pedidos: a clínica confirma o novo horário.' : 'Para remarcar, fale com a recepção.'}</p>
   </div>`;
 }
 
@@ -613,9 +619,202 @@ function renderPlano(){
       </article>
       <article class="card portal-card">
         <div class="portal-card-cab"><h2>Renovação ou cancelamento</h2></div>
-        <p class="portal-vazio-txt">Para renovar ou cancelar seu plano, fale com a Arabesk. As condições seguem o seu contrato.</p>
-        ${htmlContato()}
+        ${config().solicitacoesPlano ? `
+          <p class="portal-vazio-txt">Envie um pedido para a clínica. Nada muda até a Arabesk responder, e as condições seguem o seu contrato.</p>
+          <div class="portal-acoes">
+            <button type="button" class="btn btn-primary" data-acao="solicitar-plano" data-tipo="renovacao">Solicitar renovação</button>
+            <button type="button" class="btn btn-ghost" data-acao="solicitar-plano" data-tipo="cancelamento">Solicitar cancelamento</button>
+          </div>`
+          : `<p class="portal-vazio-txt">Para renovar ou cancelar seu plano, fale com a Arabesk. As condições seguem o seu contrato.</p>${htmlContato()}`}
+      </article>
+      <article class="card portal-card" id="card-solicitacoes" hidden>
+        <div class="portal-card-cab"><h2>Minhas solicitações</h2></div>
+        <div id="lista-solicitacoes"></div>
       </article>`;
+    pintarSolicitacoes();
+  }, cab);
+}
+
+/* ---------- solicitações (remarcação, renovação, cancelamento) ---------- */
+const TIPO_SOL = {remarcacao:'Remarcação de aula', renovacao:'Renovação do plano', cancelamento:'Cancelamento do plano'};
+const SIT_SOL = {pendente:['Aguardando a clínica','agendado'], aprovada:['Aprovada','concluido'], recusada:['Recusada','cancelado'], cancelada:['Você desistiu','neutro']};
+
+async function pintarSolicitacoes(){
+  const r = await rpc('aluno_solicitacoes');
+  const card = document.getElementById('card-solicitacoes');
+  if(!card || !r.ok) return;
+  const lista = r.dados || [];
+  card.hidden = !lista.length;
+  document.getElementById('lista-solicitacoes').innerHTML = `<ul class="portal-lista">${lista.map(x => `
+    <li class="portal-solicitacao">
+      <div class="portal-card-cab"><b>${TIPO_SOL[x.tipo] || escapeHtml(x.tipo)}</b>${pill(SIT_SOL, x.status)}</div>
+      ${x.tipo === 'remarcacao' ? `<div class="portal-aula-sub">Aula de ${dataBR(x.aulaData)} às ${escapeHtml(x.aulaHora || '')}</div>` : ''}
+      ${x.resposta ? `<div class="portal-resposta"><b>Resposta da clínica:</b> ${escapeHtml(x.resposta)}</div>` : ''}
+      <div class="portal-aula-sub">Enviada em ${dataBR(x.criadaEm)}</div>
+      ${x.status === 'pendente' ? `<button type="button" class="portal-link" data-acao="cancelar-solicitacao" data-id="${escapeAttr(x.id)}">Desistir deste pedido</button>` : ''}
+    </li>`).join('')}</ul>`;
+}
+
+function abrirSolicitarPlano(tipo){
+  const cancel = tipo === 'cancelamento';
+  abrirModal(cancel ? 'Solicitar cancelamento' : 'Solicitar renovação', `
+    <form id="form-sol-plano" novalidate>
+      ${cancel ? `<div class="portal-alerta" style="margin:0 0 14px">O cancelamento segue as condições do seu contrato (prazos e
+        eventual multa rescisória). Este pedido <b>não cancela o plano sozinho</b>: a clínica vai analisar e falar com você.</div>` : `
+        <p class="portal-vazio-txt" style="margin-top:0">A clínica vai preparar a renovação e falar com você sobre o novo contrato.</p>`}
+      <div class="field"><label for="sp-msg">${cancel ? 'Motivo do cancelamento' : 'Mensagem para a clínica (opcional)'}</label>
+        <textarea id="sp-msg" rows="4" maxlength="1000"></textarea></div>
+      ${cancel ? `<label class="portal-check"><input type="checkbox" id="sp-ciente"> Entendi que o pedido será analisado conforme o contrato.</label>` : ''}
+      <div id="sp-erro" class="portal-erro" role="alert"></div>
+      <button type="submit" class="btn btn-primary portal-largo">Enviar pedido</button>
+    </form>`);
+  document.getElementById('form-sol-plano').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const erro = document.getElementById('sp-erro');
+    const msg = document.getElementById('sp-msg').value.trim();
+    if(cancel && !msg){ erro.textContent = 'Conte o motivo para a clínica.'; return; }
+    if(cancel && !document.getElementById('sp-ciente').checked){ erro.textContent = 'Confirme que entendeu como o pedido é analisado.'; return; }
+    const btn = ev.target.querySelector('button[type=submit]'); btn.disabled = true;
+    const r = await rpc('aluno_solicitar', {p_tipo: tipo, p_dados: {mensagem: msg}});
+    btn.disabled = false;
+    if(!r.ok){ erro.textContent = r.erro; return; }
+    fecharModal(); avisar('Pedido enviado. A clínica vai responder por aqui.');
+    pintarSolicitacoes();
+  });
+}
+
+async function cancelarSolicitacao(id){
+  const r = await rpc('aluno_cancelar_solicitacao', {p_id: id});
+  if(!r.ok){ avisar(r.erro, 'erro'); return; }
+  avisar('Pedido cancelado.');
+  Object.keys(cacheTela).filter(k => k.startsWith('aulas:')).forEach(k => delete cacheTela[k]);
+  pintarSolicitacoes();
+}
+
+/* ---------- avaliação, feedback e remarcação nas aulas ---------- */
+const ROTULO_REMARCACAO = {pendente:'Remarcação solicitada', aprovada:'Remarcação aprovada', recusada:'Remarcação recusada'};
+
+function htmlExtrasAula(i){
+  const partes = [];
+  if(i.feedback) partes.push(`<div class="portal-feedback"><b>💬 Feedback do profissional</b><p>${escapeHtml(i.feedback)}</p></div>`);
+  if(i.avaliacao) partes.push(`<div class="portal-avaliado">Sua avaliação: <span class="portal-estrelas" aria-label="${i.avaliacao.nota} de 5 estrelas">${'★'.repeat(i.avaliacao.nota)}<span class="apagadas">${'★'.repeat(5 - i.avaliacao.nota)}</span></span></div>`);
+  else if(i.podeAvaliar) partes.push(`<button type="button" class="btn btn-ghost btn-mini" data-acao="avaliar" data-ref="${escapeAttr(i.ref)}" data-data="${escapeAttr(i.data)}" data-hora="${escapeAttr(i.hora)}">⭐ Avaliar aula</button>`);
+  if(i.solicitacao && ROTULO_REMARCACAO[i.solicitacao]) partes.push(`<span class="pill ${(SIT_SOL[i.solicitacao] || [])[1] || 'neutro'}">${ROTULO_REMARCACAO[i.solicitacao]}</span>`);
+  if(i.podeRemarcar && (!i.solicitacao || i.solicitacao === 'recusada'))
+    partes.push(`<button type="button" class="btn btn-ghost btn-mini" data-acao="remarcar" data-data="${escapeAttr(i.data)}" data-hora="${escapeAttr(i.hora)}">↺ Solicitar remarcação</button>`);
+  return partes.length ? `<div class="portal-aula-extras">${partes.join('')}</div>` : '';
+}
+
+function invalidarAulas(){ Object.keys(cacheTela).filter(k => k.startsWith('aulas:')).forEach(k => delete cacheTela[k]); }
+
+function abrirAvaliacao(el){
+  abrirModal('Avaliar aula', `
+    <form id="form-avaliar" novalidate>
+      <p class="portal-vazio-txt" style="margin-top:0">Aula de ${escapeHtml(dataLonga(el.dataset.data))}${el.dataset.hora ? ' às ' + escapeHtml(el.dataset.hora) : ''}.</p>
+      <div class="portal-estrelas-escolha" role="radiogroup" aria-label="Nota de 1 a 5 estrelas">
+        ${[1, 2, 3, 4, 5].map(n => `<button type="button" role="radio" aria-checked="false" aria-label="${n} estrela${n > 1 ? 's' : ''}" data-nota="${n}">★</button>`).join('')}
+      </div>
+      <div class="field"><label for="av-com">Comentário (opcional)</label><textarea id="av-com" rows="3" maxlength="500"
+        placeholder="Conte o que achou da aula"></textarea></div>
+      <p class="password-hint">Sua avaliação vai para a equipe da Arabesk e não pode ser alterada depois.</p>
+      <div id="av-erro" class="portal-erro" role="alert"></div>
+      <button type="submit" class="btn btn-primary portal-largo">Enviar avaliação</button>
+    </form>`);
+  let nota = 0;
+  const botoes = [...document.querySelectorAll('.portal-estrelas-escolha button')];
+  const marcar = n => { nota = n; botoes.forEach(b => { const on = Number(b.dataset.nota) <= n;
+    b.classList.toggle('on', on); b.setAttribute('aria-checked', String(Number(b.dataset.nota) === n)); }); };
+  botoes.forEach(b => b.addEventListener('click', () => marcar(Number(b.dataset.nota))));
+  document.querySelector('.portal-estrelas-escolha').addEventListener('keydown', ev => {
+    if(ev.key === 'ArrowRight' || ev.key === 'ArrowUp'){ marcar(Math.min(5, nota + 1)); botoes[nota - 1].focus(); ev.preventDefault(); }
+    if(ev.key === 'ArrowLeft' || ev.key === 'ArrowDown'){ marcar(Math.max(1, nota - 1)); botoes[nota - 1].focus(); ev.preventDefault(); }
+  });
+  document.getElementById('form-avaliar').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if(!nota){ document.getElementById('av-erro').textContent = 'Escolha de 1 a 5 estrelas.'; return; }
+    const btn = ev.target.querySelector('button[type=submit]'); btn.disabled = true;
+    const r = await rpc('aluno_avaliar_aula', {p_checkin: el.dataset.ref, p_nota: nota, p_comentario: document.getElementById('av-com').value.trim() || null});
+    btn.disabled = false;
+    if(!r.ok){ document.getElementById('av-erro').textContent = r.erro; return; }
+    fecharModal(); avisar('Avaliação enviada. Obrigado! 💚');
+    invalidarAulas(); renderAulas();
+  });
+}
+
+async function abrirRemarcacao(el){
+  if(!cacheTela.plano){ const r = await rpc('aluno_plano'); if(r.ok) cacheTela.plano = r.dados; }
+  const reg = (cacheTela.plano && cacheTela.plano.contrato && cacheTela.plano.contrato.regras) || {};
+  abrirModal('Solicitar remarcação', `
+    <form id="form-remarcar" novalidate>
+      <p class="portal-vazio-txt" style="margin-top:0">Aula de <b>${escapeHtml(dataLonga(el.dataset.data))}${el.dataset.hora ? ' às ' + escapeHtml(el.dataset.hora) : ''}</b>.</p>
+      ${reg.prazoAvisoFaltaHoras != null || reg.limiteRemarcacoesMes != null ? `<ul class="portal-regras" style="margin-bottom:14px">
+        ${reg.prazoAvisoFaltaHoras != null ? `<li>Pedido com pelo menos <b>${reg.prazoAvisoFaltaHoras} horas</b> de antecedência.</li>` : ''}
+        ${reg.limiteRemarcacoesMes != null ? `<li>Até <b>${reg.limiteRemarcacoesMes} remarcação(ões)</b> por mês.</li>` : ''}</ul>` : ''}
+      <div class="field"><label for="rm-motivo">Motivo</label><textarea id="rm-motivo" rows="3" maxlength="1000"></textarea></div>
+      <div class="field"><label for="rm-sug">Dia e horário de preferência (opcional)</label>
+        <input id="rm-sug" maxlength="300" placeholder="Ex.: sexta-feira de manhã"></div>
+      <p class="password-hint">É um pedido: a aula só muda quando a clínica confirmar. Você recebe a resposta nas notificações.</p>
+      <div id="rm-erro" class="portal-erro" role="alert"></div>
+      <button type="submit" class="btn btn-primary portal-largo">Enviar pedido</button>
+    </form>`);
+  document.getElementById('form-remarcar').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const motivo = document.getElementById('rm-motivo').value.trim();
+    if(!motivo){ document.getElementById('rm-erro').textContent = 'Conte o motivo para a clínica.'; return; }
+    const btn = ev.target.querySelector('button[type=submit]'); btn.disabled = true;
+    const r = await rpc('aluno_solicitar', {p_tipo: 'remarcacao', p_dados: {data: el.dataset.data, hora: el.dataset.hora,
+      mensagem: motivo, sugestao: document.getElementById('rm-sug').value.trim()}});
+    btn.disabled = false;
+    if(!r.ok){ document.getElementById('rm-erro').textContent = r.erro; return; }
+    fecharModal(); avisar('Pedido de remarcação enviado.');
+    invalidarAulas(); renderAulas();
+  });
+}
+
+/* ---------- notificações ---------- */
+function atualizarSino(n){
+  const el = document.getElementById('sino-num');
+  const b = document.getElementById('btn-sino');
+  if(!el || !b) return;
+  const ativo = config().notificacoes !== false;
+  b.hidden = !ativo;
+  el.hidden = !n;
+  el.textContent = n > 9 ? '9+' : String(n || '');
+  b.setAttribute('aria-label', n ? `Notificações: ${n} nova(s)` : 'Notificações');
+}
+
+const ICONE_NOTIF = {agenda:'🗓️', pagamento:'✅', solicitacao:'📨', feedback:'💬', comunicado:'📣', aula:'⏰', vencimento:'💳', plano:'📄'};
+function tempoRelativo(iso){
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if(min < 1) return 'agora';
+  if(min < 60) return `há ${min} min`;
+  if(min < 1440) return `há ${Math.round(min / 60)} h`;
+  const dias = Math.round(min / 1440);
+  return dias === 1 ? 'ontem' : `há ${dias} dias`;
+}
+
+function renderNotificacoes(){
+  const cab = `<div class="portal-titulo"><h1 id="titulo-notificacoes">Notificações</h1></div>`;
+  carregar('notificacoes', () => rpc('aluno_notificacoes'), d => {
+    if(!d.ativo){ secao('notificacoes').innerHTML = cab + '<div class="vazio-sec">A central de notificações está desativada pela clínica.</div>'; return; }
+    const item = (n, lembrete) => `
+      <li class="portal-notif${n.nova ? ' nova' : ''}${lembrete ? ' lembrete' : ''}">
+        <span class="portal-notif-icone" aria-hidden="true">${ICONE_NOTIF[n.tipo] || '🔔'}</span>
+        <div class="portal-notif-corpo">
+          <div class="portal-notif-tit">${escapeHtml(n.titulo)}${n.nova ? '<span class="visualmente-oculto"> (nova)</span>' : ''}</div>
+          ${n.texto ? `<div class="portal-notif-txt">${escapeHtml(n.texto)}</div>` : ''}
+          <div class="portal-notif-rodape">${lembrete ? 'Lembrete' : tempoRelativo(n.em)}
+            ${n.tela && TELAS.includes(n.tela) ? `<button type="button" class="portal-link" data-acao="ir" data-tela="${escapeAttr(n.tela)}">Ver ›</button>` : ''}</div>
+        </div>
+      </li>`;
+    secao('notificacoes').innerHTML = cab +
+      (d.lembretes.length ? `<h2 class="portal-sub">Lembretes</h2><ul class="portal-lista">${d.lembretes.map(n => item(n, true)).join('')}</ul>` : '') +
+      `<h2 class="portal-sub">Avisos</h2>` +
+      (d.itens.length ? `<ul class="portal-lista">${d.itens.map(n => item(n, false)).join('')}</ul>`
+        : '<div class="vazio-sec">Nenhum aviso por enquanto. Quando a clínica responder um pedido, mudar um horário ou publicar um comunicado, ele aparece aqui.</div>');
+    if(d.naoLidas){
+      rpc('aluno_notificacoes_lidas').then(r => { if(r.ok){ atualizarSino(0); if(cacheTela.notificacoes) cacheTela.notificacoes.naoLidas = 0; } });
+    }
   }, cab);
 }
 
@@ -862,6 +1061,10 @@ const ACOES = {
     sec.querySelector(diaAulas ? `.cal-dia[data-dia="${diaAulas}"]` : '.cal-nav-btn')?.focus();
   },
   'contrato': el => abrirContrato(el.dataset.id, el.dataset.tipo, el),
+  'avaliar': abrirAvaliacao,
+  'remarcar': abrirRemarcacao,
+  'solicitar-plano': el => abrirSolicitarPlano(el.dataset.tipo),
+  'cancelar-solicitacao': el => cancelarSolicitacao(el.dataset.id),
   'editar-contato': abrirEditarContato,
   'editar-endereco': abrirEditarEndereco,
   'alterar-senha': abrirAlterarSenha,

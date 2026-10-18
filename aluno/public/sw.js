@@ -4,7 +4,7 @@
    respostas do banco (Supabase) nem das funções (/api): dados de saúde e
    financeiros não ficam no aparelho. Troque VERSAO a cada mudança de
    arquivos estáticos para os aparelhos baixarem a versão nova. */
-const VERSAO = 'arabesk-aluno-v1';
+const VERSAO = 'arabesk-aluno-v2';
 const ESTATICOS = [
   '/', '/index.html', '/manifest.webmanifest', '/env.js',
   '/css/app.css', '/css/aluno.css', '/js/fotos.js', '/js/portal.js', '/vendor/supabase.js',

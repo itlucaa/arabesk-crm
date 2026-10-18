@@ -51,10 +51,15 @@ const ouvintes = [];
 const perfil = { nome: 'ANA BEATRIZ LIMA', foto: null, cor: '#1BAE8C', nascimento: '1995-08-15', cpf: '***.982.247-**',
   telefone: '(86) 99999-1111', email: 'ana@exemplo.com', endereco: { cep: '', logradouro: 'Rua A', numero: '10', bairro: '', cidade: 'Piracuruca', estado: 'PI' } };
 const aulas = [
-  { data: dia(-6), hora: '07:00', status: 'realizada', modalidade: 'Pilates', instrutor: 'Paulo', origem: 'checkin', detalhe: null },
-  { data: dia(-3), hora: '07:00', status: 'falta', modalidade: 'Pilates', instrutor: null, origem: 'checkin', detalhe: 'Falta sem aviso' },
-  { data: dia(2), hora: '07:00', status: 'agendada', modalidade: 'Pilates', instrutor: null, origem: 'turma', detalhe: 'Manhã' }
+  { data: dia(-6), hora: '07:00', status: 'realizada', modalidade: 'Pilates', instrutor: 'Paulo', origem: 'checkin', detalhe: null,
+    ref: 'ck1', feedback: 'Excelente evolução na mobilidade.', avaliacao: null, podeAvaliar: true },
+  { data: dia(-3), hora: '07:00', status: 'falta', modalidade: 'Pilates', instrutor: null, origem: 'checkin', detalhe: 'Falta sem aviso',
+    ref: 'ck2', feedback: null, avaliacao: null, podeAvaliar: false },
+  { data: dia(2), hora: '07:00', status: 'agendada', modalidade: 'Pilates', instrutor: null, origem: 'turma', detalhe: 'Manhã',
+    ref: null, podeRemarcar: true, solicitacao: null }
 ];
+const solicitacoes = [];
+let naoLidas = 2;
 const parcelas = [
   { id: 'r1', vencimento: dia(-40), descricao: 'Mensalidade 1/3', valor: 300, status: 'pago', pagoEm: dia(-40) },
   { id: 'r2', vencimento: dia(-5), descricao: 'Mensalidade 2/3', valor: 300, status: 'vencido', pagoEm: null },
@@ -62,8 +67,24 @@ const parcelas = [
 ];
 const rpcs = {
   portal_publico: () => ({ portalAtivo: true, urlContato: 'https://arabesk-saude.htmly.com.br/', whatsapp: '5586999990000' }),
-  aluno_sessao: () => sessaoValida ? { ok: true, clienteId: 'al1', nome: perfil.nome, foto: perfil.foto, cor: perfil.cor,
-    portal: { portalAtivo: true, contratos: true, urlContato: 'https://arabesk-saude.htmly.com.br/', whatsapp: '5586999990000' } } : { ok: false },
+  aluno_sessao: () => sessaoValida ? { ok: true, clienteId: 'al1', nome: perfil.nome, foto: perfil.foto, cor: perfil.cor, naoLidas,
+    portal: { portalAtivo: true, contratos: true, remarcacoes: true, solicitacoesPlano: true, notificacoes: true, avaliacoes: true, feedbacks: true,
+      urlContato: 'https://arabesk-saude.htmly.com.br/', whatsapp: '5586999990000' } } : { ok: false },
+  aluno_avaliar_aula: ({ p_checkin, p_nota }) => { const a = aulas.find(x => x.ref === p_checkin); a.avaliacao = { nota: p_nota }; a.podeAvaliar = false; return { nota: p_nota }; },
+  aluno_solicitar: ({ p_tipo, p_dados }) => {
+    const x = { id: 's' + (solicitacoes.length + 1), tipo: p_tipo, status: 'pendente', aulaData: p_dados.data || null, aulaHora: p_dados.hora || null,
+      mensagem: p_dados.mensagem, criadaEm: new Date().toISOString() };
+    solicitacoes.unshift(x);
+    if (p_tipo === 'remarcacao') aulas.find(a => a.data === p_dados.data && a.hora === p_dados.hora).solicitacao = 'pendente';
+    return { id: x.id, status: 'pendente' };
+  },
+  aluno_solicitacoes: () => JSON.parse(JSON.stringify(solicitacoes)),
+  aluno_cancelar_solicitacao: ({ p_id }) => { solicitacoes.find(x => x.id === p_id).status = 'cancelada'; return null; },
+  aluno_notificacoes: () => ({ ativo: true, naoLidas,
+    lembretes: [{ tipo: 'vencimento', titulo: 'Mensalidade vence em breve', texto: 'Vencimento em 20/10.', tela: 'financeiro' }],
+    itens: [{ tipo: 'solicitacao', titulo: 'Remarcação aprovada', texto: 'Aula de 22/10 às 07:00. Remarcada para sexta.', tela: 'aulas', em: new Date().toISOString(), nova: true },
+            { tipo: 'comunicado', titulo: 'Feriado', texto: 'A clínica fecha na sexta.', tela: null, em: new Date(Date.now() - 86400000).toISOString(), nova: true }] }),
+  aluno_notificacoes_lidas: () => { naoLidas = 0; return null; },
   aluno_resumo: () => ({ plano: { nome: 'Pilates 2x', situacao: 'vencendo', frequenciaSemanal: 2, dataInicio: dia(-30), dataFim: dia(5) },
     aulas: { desde: dia(-30), realizadas: 1, faltas: 1, reposicoes: 0, previstas: 24 },
     proximaAula: { data: dia(2), hora: '07:00', modalidade: 'Pilates', instrutor: null, turma: 'Manhã' },
@@ -260,8 +281,52 @@ confere(/LGPD/.test($('modal-body').textContent) && /não<\/b> são exibidas/.te
 d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await espera(10);
 confere(!$('modal-overlay').classList.contains('active'), 'Esc fecha a janela');
 
+console.log('\n— Fase 2: notificações');
+await irPara('inicio');
+confere($('sino-num').textContent === '2' && !$('sino-num').hidden && /2 nova/.test($('btn-sino').getAttribute('aria-label')), 'sino mostra as notificações não lidas');
+clicar($('btn-sino')); await espera(80);
+const txtNot = tela('notificacoes').textContent;
+confere(/Lembretes/.test(txtNot) && /Mensalidade vence em breve/.test(txtNot) && /Remarcação aprovada/.test(txtNot) && /Feriado/.test(txtNot),
+  'central com lembretes, respostas e comunicados');
+confere(chamadasRpc.some(c => c.nome === 'aluno_notificacoes_lidas') && $('sino-num').hidden, 'abrir a central marca como lidas e zera o sino');
+clicar(tela('notificacoes').querySelector('[data-acao="ir"][data-tela="aulas"]')); await espera(80);
+confere(!tela('aulas').hidden, 'notificação leva à tela relacionada');
+
+console.log('\n— Fase 2: avaliação, feedback e remarcação');
+confere(/Feedback do profissional/.test(tela('aulas').textContent) && /mobilidade/.test(tela('aulas').textContent), 'feedback compartilhado aparece na aula');
+clicar(tela('aulas').querySelector('[data-acao="avaliar"]')); await espera(30);
+enviar('form-avaliar'); await espera(20);
+confere(/1 a 5 estrelas/.test($('av-erro').textContent), 'avaliação exige escolher as estrelas');
+clicar(d.querySelectorAll('.portal-estrelas-escolha button')[3]); await espera(10);
+confere(d.querySelectorAll('.portal-estrelas-escolha button.on').length === 4 && d.querySelectorAll('.portal-estrelas-escolha [aria-checked="true"]').length === 1,
+  'estrelas acessíveis (grupo de opções, uma marcada)');
+$('av-com').value = 'Gostei muito'; enviar('form-avaliar'); await espera(100);
+const chAv = chamadasRpc.filter(c => c.nome === 'aluno_avaliar_aula').at(-1);
+confere(chAv?.args.p_checkin === 'ck1' && chAv.args.p_nota === 4 && /Sua avaliação/.test(tela('aulas').textContent) && !tela('aulas').querySelector('[data-acao="avaliar"]'),
+  'avaliação enviada ao CRM e a aula passa a mostrar a nota', chAv);
+clicar(tela('aulas').querySelector('[data-acao="remarcar"]')); await espera(60);
+confere(/4 horas/.test($('modal-body').textContent) && /2 remarcação/.test($('modal-body').textContent), 'pedido de remarcação mostra as regras do contrato');
+enviar('form-remarcar'); await espera(20);
+confere(/motivo/.test($('rm-erro').textContent), 'remarcação exige o motivo');
+$('rm-motivo').value = 'Consulta médica'; $('rm-sug').value = 'Sexta de manhã'; enviar('form-remarcar'); await espera(100);
+const chRm = chamadasRpc.filter(c => c.nome === 'aluno_solicitar').at(-1);
+confere(chRm?.args.p_tipo === 'remarcacao' && chRm.args.p_dados.data === dia(2) && chRm.args.p_dados.sugestao === 'Sexta de manhã'
+  && /Remarcação solicitada/.test(tela('aulas').textContent), 'pedido enviado e a aula mostra "Remarcação solicitada"');
+
+console.log('\n— Fase 2: renovação e cancelamento');
+await irPara('plano'); await espera(40);
+clicar(tela('plano').querySelector('[data-acao="solicitar-plano"][data-tipo="cancelamento"]')); await espera(30);
+confere(/não cancela o plano sozinho/.test($('modal-body').textContent), 'cancelamento explica que é um pedido sujeito ao contrato');
+$('sp-msg').value = 'Mudança de cidade'; enviar('form-sol-plano'); await espera(20);
+confere(/Confirme/.test($('sp-erro').textContent), 'cancelamento pede a confirmação de ciência');
+$('sp-ciente').checked = true; enviar('form-sol-plano'); await espera(100);
+confere(solicitacoes[0].tipo === 'cancelamento' && !$('card-solicitacoes').hidden && /Aguardando a clínica/.test($('lista-solicitacoes').textContent)
+  && /Remarcação de aula/.test($('lista-solicitacoes').textContent), 'Minhas solicitações lista os pedidos e a situação');
+clicar($('lista-solicitacoes').querySelector('[data-acao="cancelar-solicitacao"]')); await espera(80);
+confere(solicitacoes[0].status === 'cancelada' && /Você desistiu/.test($('lista-solicitacoes').textContent), 'aluno desiste de um pedido pendente');
+
 console.log('\n— Segurança da tela');
-confere(chamadasRpc.every(c => !Object.keys(c.args).some(k => /client|aluno|user|id$/i.test(k))),
+confere(chamadasRpc.every(c => !Object.keys(c.args).some(k => /client|aluno|user/i.test(k) || (/id$/i.test(k) && c.nome !== 'aluno_cancelar_solicitacao'))),
   'nenhuma consulta envia id de aluno: o banco identifica pela sessão', chamadasRpc.map(c => c.nome + ':' + Object.keys(c.args)));
 confere(![...d.querySelectorAll('*')].some(el => [...el.attributes].some(a => /^on/i.test(a.name))), 'nenhum atributo on* gerado nas telas');
 
