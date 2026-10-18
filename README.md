@@ -12,6 +12,8 @@ public/                 site estático publicado no Netlify
   css/app.css           estilos (os mesmos do sistema original)
   js/dados.js           camada de dados: login, leitura, gravação, tempo real, anexos
   js/app.js             telas e regras de interface
+  js/fotos.js           fotos de perfil: avatar, recorte, compressão e envio
+  js/aniversariantes.js pop-up do dia, seção do mês e configurações
   img/logo.png          logo (ver "Logo" abaixo)
 netlify/functions/      funções do servidor (únicas que usam a chave secreta)
   primeiro-acesso.mjs   cria o 1º administrador (só com o banco vazio)
@@ -216,6 +218,62 @@ exclusivo do Administrador.
   de `{{documento_sha256}}`.
 - **SHA-256 do arquivo PDF**: registrado no banco e na trilha. Um arquivo não pode conter o
   próprio hash.
+
+## Fotos de perfil, aniversariantes e nova listagem de clientes
+
+### Implantação
+1. **SQL Editor** → rode `supabase/migrations/20261021000000_fotos_aniversariantes.sql` (depois das
+   migrações de contratos). Só acrescenta: bucket privado `fotos`, gatilho de validação da foto,
+   configuração `birthdaySettings`, duas tabelas de controle e as funções abaixo. Nenhum cadastro
+   muda. Desfazer: `supabase/rollback/20261021000000_fotos_aniversariantes.down.sql` (leia o topo:
+   rode antes dos rollbacks de contratos; os arquivos do bucket ficam e são apagados pelo painel).
+2. Deploy do site e da função `funcionarios` (ganhou nascimento e foto). Nenhuma variável nova.
+
+### O que mudou na tela
+- **Clientes**: busca em destaque (nome, CPF ou telefone, sem acento), filtros de situação, plano e
+  aniversário, **10 por página** com Anterior/Próxima, página atual e total. A busca e a paginação
+  rodam no banco (`listar_clientes`), sobre todos os registros que o perfil pode ler. Colunas: foto,
+  nome, telefone, plano ativo, status e ações. No celular e no tablet, telefone e plano vão para
+  baixo do nome.
+- **Situação do cadastro** (Ativo/Inativo) na ficha. Cadastro antigo, sem o campo, é ativo.
+- **Foto de perfil** na ficha do cliente e no cadastro do funcionário: JPG, PNG ou WebP até 10 MB,
+  prévia circular, arrastar/zoom (mouse, toque ou teclado), trocar, remover. O navegador recorta e
+  comprime para 512 px (WebP, ou JPEG onde não houver WebP) antes de enviar. Sem foto, iniciais.
+  A foto aparece na listagem, na ficha, no check-in, no leitor de QR, no pop-up e na seção do mês.
+- **Aniversariantes do mês**, abaixo da listagem: clientes do mês corrente em ordem de dia, com
+  destaque para hoje e botão de WhatsApp. Lista própria, independente dos filtros.
+- **Pop-up do dia** na primeira entrada de cada usuário no dia (clientes e funcionários). O botão
+  🎂 no topo consulta de novo a qualquer momento. Não abre por cima de um formulário aberto.
+- **Enviar felicitações 🎂** abre `https://wa.me/<número>?text=<mensagem>` só depois do clique.
+  Telefone sem DDI ganha o 55; número inválido desabilita o botão com aviso. O clique fica no
+  histórico (e na linha do tempo do cliente) como **acionamento**: o CRM não envia nem confirma
+  entrega.
+- **Configurações → Aniversariantes** (só Administrador): pop-up liga/desliga, incluir
+  funcionários, incluir clientes inativos, seção do mês liga/desliga, mostrar idade (desligado por
+  padrão), regra de 29/02 (28/02, 01/03 ou só em ano bissexto) e a mensagem, com prévia.
+
+### Banco
+| Objeto | Conteúdo |
+|---|---|
+| bucket `fotos` | Privado, 2 MB, WebP/JPEG. `clientes/<id>/<uuid>.webp` e `funcionarios/<id>/<uuid>.webp`. Link assinado de 1 hora. |
+| `clients.data.foto`, `staff.data.foto` | Só o caminho. Gatilho recusa caminho de outro cadastro. |
+| `clients.data.status` | `ativo` ou `inativo` (gatilho recusa outro valor). |
+| `staff.data.birth` | Data de nascimento do funcionário (AAAA-MM-DD). |
+| `birthday_popup_views` | Usuário × dia em que o pop-up já apareceu. Sem acesso direto pela API. |
+| `birthday_greetings` | Cada clique em "Enviar felicitações". Só o Administrador consulta. |
+| `listar_clientes(filtros)` | Página de clientes + total + planos, com o RLS de quem chama. Não devolve CPF. |
+| `aniversariantes('dia'\|'mes')` | Datas no fuso America/Fortaleza. Sem ano de nascimento; idade só se habilitada. |
+| `popup_aniversariantes()` | Devolve a lista só na primeira chamada do dia de cada usuário (reserva atômica). |
+| `registrar_felicitacao(tipo, id)` | Registra o acionamento. |
+
+### Permissões
+| Ação | Quem |
+|---|---|
+| Ver fotos de clientes | Quem vê Clientes ou Pilates |
+| Enviar/trocar/remover foto de cliente | Clientes: criar ou editar (remover: editar ou excluir) |
+| Enviar/trocar/remover foto de funcionário | Funcionários: editar; foto de Administrador só o Administrador |
+| Telefone no pop-up | Cliente: quem vê Clientes ou Pilates. Funcionário: quem vê Funcionários |
+| Configurações de aniversariantes | Só Administrador (tela e banco) |
 
 ## Pendências conhecidas
 

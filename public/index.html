@@ -44,6 +44,7 @@
     <div id="session-user" style="display:flex;align-items:center;gap:8px;font-size:12px;">
       <label style="margin:0;">Usuário ativo:</label>
       <select id="active-user-select" style="width:220px;padding:6px 8px;"></select>
+      <button type="button" class="btn btn-ghost btn-icon btn-aniv-topo" id="btn-aniversariantes" title="Aniversariantes de hoje" aria-label="Ver os aniversariantes de hoje">🎂</button>
     </div>
   <button class="btn btn-ghost logout-btn" onclick="logoutCRM()">Sair</button></header>
 
@@ -282,18 +283,55 @@
             Novo cliente
           </button>
         </div>
-        <div class="toolbar" style="margin-bottom:14px;">
-          <input type="search" id="busca-cliente" placeholder="Buscar por nome, CPF ou telefone...">
+        <div class="filtros-clientes" role="search" aria-label="Buscar e filtrar clientes">
+          <div class="busca-destaque">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="busca-cliente" placeholder="Buscar por nome, CPF ou telefone" aria-label="Buscar por nome, CPF ou telefone" autocomplete="off">
+          </div>
+          <select id="filtro-cliente-situacao" aria-label="Situação do cadastro">
+            <option value="ativos">Ativos</option>
+            <option value="inativos">Inativos</option>
+            <option value="todos">Ativos e inativos</option>
+          </select>
+          <select id="filtro-cliente-plano" aria-label="Plano contratado">
+            <option value="">Todos os planos</option>
+            <option value="__sem_plano__">Sem plano ativo</option>
+          </select>
+          <select id="filtro-cliente-aniversario" aria-label="Aniversariantes">
+            <option value="">Todos os aniversários</option>
+            <option value="hoje">Aniversariantes de hoje</option>
+            <option value="mes">Aniversariantes do mês</option>
+          </select>
+          <button type="button" class="btn btn-ghost" id="btn-limpar-filtros-clientes" hidden>Limpar filtros</button>
         </div>
-        <div class="card">
-          <table>
-            <thead><tr><th>Nome</th><th>CPF</th><th>WhatsApp</th><th>E-mail</th><th>Origem</th><th></th></tr></thead>
+        <div class="card" id="card-clientes">
+          <table class="tabela-clientes">
+            <thead><tr><th class="col-foto"><span class="visualmente-oculto">Foto</span></th><th>Nome</th><th class="col-tel">Telefone</th><th class="col-plano">Plano</th><th class="col-status">Status</th><th><span class="visualmente-oculto">Ações</span></th></tr></thead>
             <tbody id="tbody-clientes"></tbody>
           </table>
           <div class="empty-state" id="empty-clientes" style="display:none;">
             <span class="titulo-emocional">Nenhum cliente por aqui ainda</span>
             Cadastre o primeiro cliente para começar a agendar atendimentos.
           </div>
+          <div class="paginacao" id="pag-clientes" hidden>
+            <span class="paginacao-total" id="pag-clientes-total" aria-live="polite"></span>
+            <nav class="paginacao-nav" aria-label="Páginas da lista de clientes">
+              <button type="button" class="btn btn-ghost btn-mini" id="pag-clientes-ant">‹ Anterior</button>
+              <span class="paginacao-atual" id="pag-clientes-atual"></span>
+              <button type="button" class="btn btn-ghost btn-mini" id="pag-clientes-prox">Próxima ›</button>
+            </nav>
+          </div>
+        </div>
+
+        <div class="card aniv-mes" id="card-aniv-mes" hidden>
+          <div class="aniv-mes-cab">
+            <div>
+              <h3 class="titulo-institucional">🎂 Aniversariantes do mês</h3>
+              <p class="password-hint" id="aniv-mes-sub" style="margin:4px 0 0"></p>
+            </div>
+            <span class="funil-qtd" id="aniv-mes-qtd" aria-label="Quantidade de aniversariantes">0</span>
+          </div>
+          <div class="aniv-mes-lista" id="aniv-mes-lista"></div>
         </div>
       </section>
 
@@ -739,6 +777,15 @@
           <div id="modelos-lista" style="overflow:auto"></div>
         </div>
 
+        <div class="card" id="card-aniversariantes" style="padding:20px;margin-top:18px;display:none">
+          <h3>Aniversariantes</h3>
+          <p>Pop-up do dia, seção do mês na tela Clientes e a mensagem do botão do WhatsApp.
+             Somente o administrador altera.</p>
+          <div id="aniv-config"></div>
+          <button class="btn btn-primary" id="btn-salvar-aniv">Salvar configurações</button>
+          <div id="aniv-config-status" style="margin-top:12px" aria-live="polite"></div>
+        </div>
+
         <div class="card" id="permissions-config-card" style="padding:20px;margin-top:18px">
           <h3>Controle de permissões por perfil</h3>
           <p>Administrador pode definir ações permitidas para cada perfil. As permissões são
@@ -770,6 +817,19 @@
   </div>
 </div>
 
+<!-- ===================== ANIVERSARIANTES DO DIA ===================== -->
+<div id="aniv-overlay" class="aniv-overlay" hidden>
+  <div class="aniv-modal" role="dialog" aria-modal="true" aria-labelledby="aniv-titulo" aria-describedby="aniv-sub">
+    <button type="button" class="modal-close aniv-fechar" id="aniv-fechar" aria-label="Fechar">&times;</button>
+    <div class="aniv-topo">
+      <h2 class="titulo-institucional" id="aniv-titulo">🎉 Hoje é dia de celebrar!</h2>
+      <p id="aniv-sub">Confira quem está comemorando mais um ano de vida hoje.</p>
+    </div>
+    <div class="aniv-lista" id="aniv-lista"></div>
+    <div class="aniv-rodape"><button type="button" class="btn btn-primary" id="aniv-ok">Fechar</button></div>
+  </div>
+</div>
+
 <div id="first-access-screen" class="login-first">
  <form class="login-first-box" onsubmit="event.preventDefault(); createFirstAdmin();">
   <h2>Primeiro acesso</h2>
@@ -790,5 +850,7 @@
 <script src="js/contratos-regras.js"></script>
 <script src="js/contratos.js"></script>
 <script src="js/contratos-emissao.js"></script>
+<script src="js/fotos.js"></script>
+<script src="js/aniversariantes.js"></script>
 </body>
 </html>

@@ -1757,3 +1757,260 @@ input[type=checkbox]{
   #sidebar, #topbar, .nav-item, .modal-footer, .nc-nav, .nc-acoes, .ctr-pdf-botoes, .btn, .icon-btn{display:none !important;}
   .ctr-pdf{height:auto; border:0;}
 }
+
+/* =========================================================
+   Fotos de perfil, listagem de clientes e aniversariantes
+   ========================================================= */
+.visualmente-oculto{
+  position:absolute !important; width:1px; height:1px; padding:0; margin:-1px;
+  overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0;
+}
+.texto-suave{color:var(--cinza-texto); opacity:.7;}
+
+/* Avatar circular: iniciais por baixo, foto por cima quando o link chega.
+   A cor vem do cadastro (--avatar-cor); sem cor, o verde da marca. */
+.avatar-foto{
+  --avatar-tam:36px;
+  --avatar-cor:var(--verde);
+  position:relative; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;
+  width:var(--avatar-tam); height:var(--avatar-tam); border-radius:50%; overflow:hidden;
+  font-family:'Poppins',sans-serif; font-weight:600; font-size:calc(var(--avatar-tam) * .36);
+  color:#fff; letter-spacing:0; line-height:1; user-select:none;
+  background:var(--avatar-cor);
+  background:linear-gradient(145deg, var(--avatar-cor), color-mix(in srgb, var(--avatar-cor) 72%, #000));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3), 0 0 0 2px rgba(255,255,255,.9), 0 2px 8px rgba(var(--preto-rgb),.12);
+}
+.avatar-sm{--avatar-tam:28px;}
+.avatar-md{--avatar-tam:38px;}
+.avatar-lg{--avatar-tam:56px;}
+.avatar-xl{--avatar-tam:132px;}
+[data-foto]{position:relative; overflow:hidden;}
+[data-foto] > .foto-img{
+  position:absolute; inset:0; width:100%; height:100%;
+  object-fit:cover; object-position:center; border-radius:50%;
+  opacity:0; transition:opacity .35s var(--saida);
+}
+[data-foto].com-foto > .foto-img{opacity:1;}
+
+/* Editor de foto (ficha do cliente e cadastro de funcionário) */
+.foto-editor{
+  display:flex; align-items:center; gap:20px; flex-wrap:wrap;
+  padding:16px 18px; margin-bottom:18px; border-radius:var(--r-md);
+  border:1px solid var(--borda-vidro); background:var(--vidro-2);
+  box-shadow:var(--brilho), var(--sombra-1);
+}
+.foto-editor.somente-leitura{padding:12px 16px;}
+.foto-palco{
+  position:relative; width:132px; height:132px; border-radius:50%; overflow:hidden; flex-shrink:0;
+  background:rgba(var(--preto-rgb),.05); touch-action:none;
+  transition:box-shadow .25s var(--saida);
+}
+.foto-palco .avatar-foto{box-shadow:none;}
+.foto-palco.editando{cursor:grab; box-shadow:0 0 0 3px rgba(var(--verde-rgb),.5), var(--sombra-2);}
+.foto-palco.editando:focus-visible{outline:2px solid var(--verde); outline-offset:4px; border-radius:50%;}
+.foto-palco.arrastando{cursor:grabbing;}
+.foto-recorte{position:absolute; max-width:none; user-select:none; pointer-events:none; -webkit-user-drag:none;}
+.foto-acoes{flex:1; min-width:210px; display:flex; flex-direction:column; gap:10px;}
+.foto-botoes{display:flex; gap:8px; flex-wrap:wrap;}
+/* .btn define display e venceria o atributo hidden. */
+.foto-botoes [hidden]{display:none;}
+.foto-escolher{cursor:pointer; margin:0; position:relative;}
+.foto-escolher:focus-within{outline:2px solid var(--verde); outline-offset:2px;}
+.foto-input{position:absolute; inset:0; width:1px; height:1px; opacity:0; overflow:hidden; clip:rect(0 0 0 0);}
+.foto-zoom{display:flex; align-items:center; gap:10px; max-width:280px;}
+.foto-zoom[hidden]{display:none;}
+.foto-zoom label{margin:0;}
+/* Mesmo controle deslizante das escalas da avaliação. */
+.foto-zoom input[type=range]{
+  width:100%; padding:0; height:24px; background:transparent;
+  border:0; box-shadow:none; accent-color:var(--verde); cursor:pointer;
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+.foto-editor .agenda-rule-error{margin:0;}
+
+/* Listagem de clientes */
+.filtros-clientes{display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:16px;}
+.busca-destaque{position:relative; flex:1 1 320px; max-width:480px;}
+/* z-index: o desfoque do campo cria uma camada própria que cobriria o ícone. */
+.busca-destaque svg{position:absolute; left:16px; top:50%; transform:translateY(-50%); z-index:1; color:var(--cinza-texto); pointer-events:none;}
+.busca-destaque input{
+  height:46px; padding-left:44px; font-size:14.5px; border-radius:var(--r-pilula);
+  background:rgba(255,255,255,.82); box-shadow:var(--brilho), var(--sombra-1);
+}
+.filtros-clientes select{width:auto; flex:0 1 auto; border-radius:var(--r-pilula); padding-right:30px;}
+.filtros-clientes [hidden]{display:none;}
+#card-clientes tbody{transition:opacity .2s var(--saida);}
+#card-clientes.carregando tbody{opacity:.55;}
+.tabela-clientes th.col-foto, .tabela-clientes td.col-foto{width:58px; padding-right:0;}
+.tabela-clientes tr.inativo td:not(.row-actions){color:var(--cinza-texto);}
+.tabela-clientes tr.inativo .avatar-foto{filter:grayscale(.6); opacity:.75;}
+.cliente-nome{display:flex; align-items:center; gap:8px;}
+.cliente-sub{display:none; font-size:12.5px; color:var(--cinza-texto); margin-top:3px;}
+.cliente-sub span{white-space:nowrap;}
+.pill-movel{display:none;}
+.lista-estado{padding:30px 18px; text-align:center; color:var(--cinza-texto); font-size:13.5px;}
+.lista-estado .titulo-emocional{display:block; font-size:19px; color:var(--verde-escuro); margin-bottom:6px;}
+.lista-estado .btn{margin-left:6px;}
+.linha-esqueleto td{padding-top:16px; padding-bottom:16px;}
+.linha-esqueleto .avatar-foto{background:rgba(var(--preto-rgb),.08); box-shadow:none;}
+.barra-esqueleto{
+  display:block; height:11px; width:70%; border-radius:var(--r-pilula);
+  background:linear-gradient(90deg, rgba(var(--preto-rgb),.06), rgba(var(--preto-rgb),.12), rgba(var(--preto-rgb),.06));
+  background-size:200% 100%; animation:brilhar 1.2s linear infinite;
+}
+.barra-esqueleto.curta{width:45%;}
+@keyframes brilhar{from{background-position:200% 0;} to{background-position:-200% 0;}}
+.paginacao{
+  display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;
+  padding:12px 18px; border-top:1px solid var(--borda-sutil); background:rgba(255,255,255,.55); font-size:13px;
+}
+.paginacao[hidden]{display:none;}
+.paginacao-total{color:var(--cinza-texto); font-weight:500;}
+.paginacao-nav{display:flex; align-items:center; gap:10px;}
+.paginacao-nav .btn{white-space:nowrap;}
+.paginacao-atual{font-weight:600; font-variant-numeric:tabular-nums; min-width:96px; text-align:center;}
+.tabela-clientes .col-tel{white-space:nowrap;}
+/* Tablet / janela estreita: telefone e plano vão para baixo do nome. */
+@media (max-width:1100px){
+  .tabela-clientes .col-tel, .tabela-clientes .col-plano{display:none;}
+  .cliente-sub{display:block;}
+}
+@media (max-width:640px){
+  .busca-destaque{flex-basis:100%; max-width:none;}
+  .filtros-clientes select{flex:1 1 calc(50% - 5px);}
+  .filtros-clientes .btn{flex:1 1 100%; justify-content:center;}
+  .tabela-clientes thead{display:none;}
+  /* Celular: telefone, plano e situação vão para baixo do nome. */
+  .tabela-clientes .col-tel, .tabela-clientes .col-plano, .tabela-clientes .col-status{display:none;}
+  .tabela-clientes td{padding:12px 8px;}
+  .tabela-clientes td.col-foto{width:46px; padding-left:12px;}
+  .cliente-sub{display:block;}
+  .pill-movel{display:inline-block; margin-top:5px; padding:2px 9px; font-size:11px;}
+  .tabela-clientes .row-actions{gap:0; padding-right:10px;}
+  .tabela-clientes .row-actions .icon-btn{padding:6px;}
+  .paginacao{justify-content:center;}
+}
+
+/* Aniversariantes do mês (tela Clientes) */
+.aniv-mes{padding:18px 20px; margin-top:18px;}
+.aniv-mes[hidden]{display:none;}
+.aniv-mes-cab{display:flex; align-items:flex-start; justify-content:space-between; gap:12px;}
+.aniv-mes-cab h3{font-size:16px; margin:0;}
+.aniv-mes-lista{
+  display:flex; flex-direction:column; gap:8px; margin-top:14px;
+  max-height:400px; overflow-y:auto; padding-right:4px; overscroll-behavior:contain;
+}
+.aniv-item{
+  display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+  padding:10px 12px; border-radius:var(--r-sm);
+  border:1px solid rgba(var(--preto-rgb),.06); background:rgba(255,255,255,.62);
+  transition:border-color .2s var(--saida), background .2s var(--saida), transform .2s var(--mola);
+}
+.aniv-item:hover{border-color:rgba(var(--verde-rgb),.35); background:rgba(255,255,255,.8);}
+.aniv-item.hoje{
+  border-color:rgba(var(--verde-rgb),.55);
+  background:linear-gradient(90deg, rgba(var(--verde-rgb),.16), rgba(255,255,255,.75));
+  box-shadow:var(--brilho), 0 2px 10px rgba(var(--verde-rgb),.16);
+}
+.aniv-dia{
+  min-width:50px; padding:6px 4px; text-align:center; border-radius:var(--r-xs);
+  font-family:'Poppins',sans-serif; font-weight:600; font-size:17px; line-height:1;
+  color:var(--verde-escuro); background:rgba(var(--verde-rgb),.10); font-variant-numeric:tabular-nums;
+}
+.aniv-dia small{font-size:11px; font-weight:500; color:var(--cinza-texto);}
+.aniv-item.hoje .aniv-dia{background:var(--verde); color:#fff;}
+.aniv-item.hoje .aniv-dia small{color:rgba(255,255,255,.85);}
+.aniv-info{flex:1; min-width:140px;}
+.aniv-nome{font-weight:600; font-size:14.5px; letter-spacing:-.01em;}
+button.link-ficha{background:none; border:0; padding:0; font:inherit; font-weight:600; color:inherit; cursor:pointer; text-align:left;}
+button.link-ficha:hover{color:var(--verde-escuro); text-decoration:underline; text-underline-offset:3px;}
+.aniv-meta{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:3px; font-size:12.5px; color:var(--cinza-texto);}
+.aniv-meta span + span::before{content:'·'; margin-right:6px;}
+.aniv-meta .aniv-tag + span::before{content:none;}
+.aniv-hoje{
+  font-size:11.5px; font-weight:600; padding:4px 10px; border-radius:var(--r-pilula);
+  background:linear-gradient(180deg, rgba(var(--verde-rgb),.95), rgba(var(--verde-escuro-rgb),.95)); color:#fff;
+  box-shadow:var(--brilho), 0 2px 8px rgba(var(--verde-rgb),.3);
+}
+.aniv-acao{display:flex; flex-direction:column; align-items:flex-end; gap:4px; margin-left:auto;}
+.aniv-aviso{font-size:11.5px; color:var(--cinza-texto); max-width:220px; text-align:right;}
+.btn-felicitar.enviado{background:rgba(var(--verde-rgb),.14); color:var(--verde-escuro); border-color:rgba(var(--verde-rgb),.4); box-shadow:var(--brilho);}
+
+/* Pop-up do dia: sobre tudo, mas nunca junto com o modal de formulário. */
+.aniv-overlay{
+  position:fixed; inset:0; z-index:110; display:flex; align-items:center; justify-content:center; padding:20px;
+  background:rgba(var(--preto-rgb),.32);
+  -webkit-backdrop-filter:blur(20px) saturate(140%);
+  backdrop-filter:blur(20px) saturate(140%);
+  animation:velar .26s var(--saida);
+}
+.aniv-overlay[hidden]{display:none;}
+.aniv-modal{
+  position:relative; width:100%; max-width:540px; max-height:min(88vh, 760px);
+  display:flex; flex-direction:column; overflow:hidden;
+  background:var(--vidro-3);
+  -webkit-backdrop-filter:var(--desfoque-forte);
+  backdrop-filter:var(--desfoque-forte);
+  border:1px solid var(--borda-vidro); border-radius:var(--r-xl);
+  box-shadow:var(--brilho), var(--sombra-3);
+  animation:emergir .38s var(--mola);
+}
+.aniv-topo{
+  padding:30px 56px 18px; text-align:center; flex-shrink:0;
+  background:
+    radial-gradient(420px 160px at 50% -30%, rgba(var(--verde-rgb),.28), transparent 70%),
+    radial-gradient(260px 120px at 90% 0%, rgba(232,223,211,.9), transparent 70%);
+}
+.aniv-topo h2{font-size:22px; color:var(--verde-escuro); letter-spacing:-.01em;}
+.aniv-topo p{margin:8px 0 0; color:var(--cinza-texto); font-size:14px;}
+.aniv-fechar{position:absolute; top:14px; right:14px; z-index:1;}
+.aniv-lista{flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:4px 20px 12px; display:flex; flex-direction:column; gap:10px;}
+.aniv-card{
+  display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+  padding:14px 16px; border-radius:var(--r-md);
+  border:1px solid var(--borda-vidro); background:rgba(255,255,255,.78);
+  box-shadow:var(--brilho), var(--sombra-1);
+  animation:surgir .4s var(--mola) both;
+}
+/* Entrada escalonada só para quem não pediu menos movimento (o bloco de
+   reduced-motion zera a duração, mas não o atraso). */
+@media (prefers-reduced-motion: no-preference){
+  .aniv-card:nth-child(2){animation-delay:.05s;}
+  .aniv-card:nth-child(3){animation-delay:.1s;}
+  .aniv-card:nth-child(n+4){animation-delay:.15s;}
+}
+.aniv-card .aniv-nome{font-size:15.5px;}
+.aniv-tag{font-size:11px; font-weight:600; padding:2px 9px; border-radius:var(--r-pilula); background:rgba(var(--verde-rgb),.14); color:var(--verde-escuro);}
+.aniv-tag.funcionario{background:rgba(185,141,111,.2); color:#6b5a3f;}
+.aniv-rodape{flex-shrink:0; padding:14px 20px 20px; display:flex; justify-content:center; border-top:1px solid var(--borda-sutil);}
+.btn-aniv-topo{font-size:16px; line-height:1; padding:7px 10px; flex-shrink:0;}
+@media (max-width:560px){
+  .aniv-topo{padding:26px 48px 14px;}
+  .aniv-topo h2{font-size:19px;}
+  .aniv-lista{padding:4px 14px 12px;}
+  .aniv-card .aniv-acao{width:100%; align-items:stretch; margin-left:0;}
+  .aniv-card .aniv-acao .btn{justify-content:center;}
+  .aniv-card .aniv-aviso{max-width:none; text-align:left;}
+  /* Lista do mês: data, foto e nome na 1ª linha; "Hoje" e o botão na 2ª. */
+  .aniv-item{gap:8px 10px; padding:10px;}
+  .aniv-item .aniv-dia{min-width:44px; font-size:15px;}
+  .aniv-item .aniv-info{flex:1 1 calc(100% - 118px); min-width:0;}
+  .aniv-item .aniv-acao{margin-left:auto;}
+  .aniv-item .aniv-aviso{max-width:200px;}
+}
+
+/* Configurações > Aniversariantes */
+.aniv-config-opcoes{margin:6px 0 14px;}
+.aniv-config-opcoes .chip{width:100%; justify-content:flex-start; align-items:flex-start; margin-bottom:8px; text-align:left;}
+.aniv-config-opcoes .chip input{margin-top:3px;}
+.aniv-previa{
+  white-space:pre-wrap; font-size:13.5px; line-height:1.55; padding:12px 14px; max-width:460px;
+  border-radius:var(--r-md) var(--r-md) var(--r-md) 4px;
+  background:#E7FFDB; border:1px solid rgba(var(--verde-rgb),.25); color:#111;
+  box-shadow:var(--sombra-1);
+}
+
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))){
+  .aniv-modal{background:rgba(255,255,255,.97);}
+  .aniv-overlay{background:rgba(var(--preto-rgb),.55);}
+}

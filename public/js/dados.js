@@ -46,7 +46,7 @@ const TABLE_MAP = {
 const TABLE_MAP_INV = Object.fromEntries(Object.entries(TABLE_MAP).map(([k, v]) => [v, k]));
 
 /* Chaves que guardam um OBJETO (configuração) em app_config */
-const CONFIG_KEYS = ['clinicSettings', 'whatsappSettings', 'pilatesSettings', 'permissions', 'contractSettings'];
+const CONFIG_KEYS = ['clinicSettings', 'whatsappSettings', 'pilatesSettings', 'permissions', 'contractSettings', 'birthdaySettings'];
 
 /* Tabelas que o navegador não grava direto: funcionários passam pela
    função do servidor e check-ins pela RPC registrar_checkin. */
@@ -436,6 +436,44 @@ async function urlAssinadaAnexo(caminho) {
 async function removerArquivoAnexo(caminho) {
   const { error } = await sb.storage.from(BUCKET_ANEXOS).remove([caminho]);
   return error ? { ok: false, erro: traduzirErro(error) } : { ok: true };
+}
+
+/* ---------- fotos de perfil (Storage privado) ----------
+   Uma pasta por cadastro: clientes/<id>/ ou funcionarios/<id>/. O nome é
+   um UUID novo a cada envio, então trocar a foto nunca reaproveita o
+   link antigo. Quem pode enviar ou apagar é decidido pelo RLS do bucket. */
+const BUCKET_FOTOS = 'fotos';
+
+async function enviarArquivoFoto(pasta, id, blob) {
+  const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
+  const caminho = `${pasta}/${id}/${crypto.randomUUID()}.${ext}`;
+  const { error } = await sb.storage.from(BUCKET_FOTOS).upload(caminho, blob, {
+    contentType: blob.type || 'image/jpeg', upsert: false, cacheControl: '3600'
+  });
+  if (error) {
+    const m = String(error.message || '');
+    if (/row-level security|unauthorized|403/i.test(m)) return { ok: false, erro: 'Seu perfil não pode alterar a foto deste cadastro.' };
+    if (/exceeded|too large|size/i.test(m)) return { ok: false, erro: 'A imagem ficou grande demais. Tente outra foto.' };
+    return { ok: false, erro: traduzirErro(error) };
+  }
+  return { ok: true, caminho };
+}
+
+async function removerArquivoFoto(caminho) {
+  if (!caminho) return { ok: true };
+  const { error } = await sb.storage.from(BUCKET_FOTOS).remove([caminho]);
+  return error ? { ok: false, erro: traduzirErro(error) } : { ok: true };
+}
+
+/* Links assinados de várias fotos numa requisição só (a listagem de
+   clientes pede até 10 de uma vez). Validade de 1 hora. */
+async function urlsAssinadasFotos(caminhos) {
+  if (!caminhos.length) return {};
+  const { data, error } = await sb.storage.from(BUCKET_FOTOS).createSignedUrls(caminhos, 3600);
+  if (error) throw error;
+  const out = {};
+  (data || []).forEach(d => { if (d && d.signedUrl && !d.error) out[d.path] = d.signedUrl; });
+  return out;
 }
 
 /* Versões antigas deixaram cópias de prontuário no localStorage.

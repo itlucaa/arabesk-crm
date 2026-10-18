@@ -27,7 +27,8 @@ const ICON_TRASH = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" 
 let DB = { clients: [], staff: [], rooms: [], services: [], appointments: [], ledger: [],
   paymentMethods: [], accounts: [], commissions: [], receivables: [], payables: [], packages: [], pilatesPlans: [], pilatesClasses: [], pilatesContracts: [],
   clientAssessments: [], studentPlans: [], checkins: [], timeline: [], leads: [],
-  clinicSettings: null, whatsappSettings: null, pilatesSettings: null, permissions: null, contractSettings: null };
+  clinicSettings: null, whatsappSettings: null, pilatesSettings: null, permissions: null, contractSettings: null,
+  birthdaySettings: null };
 
 /* "contratos" e "politicas" não são abas do menu: controlam o módulo de
    contratos e a página Contratos e Multas (dentro de Configurações). */
@@ -256,6 +257,8 @@ function openModal({title, bodyHtml, onSave, onDelete, saveLabel, largo}){
 }
 function closeModal(){
   pararScanner();
+  /* Foto escolhida e não salva: libera a imagem da memória. */
+  if(typeof descartarEdicaoFoto === 'function') descartarEdicaoFoto();
   overlay.classList.remove('active');
   currentSaveHandler = null;
   currentDeleteHandler = null;
@@ -298,6 +301,8 @@ function renderConfiguracoes(){
   renderPermissionsMatrix();
   /* Contratos e Multas / Modelos de contrato (contratos.js) */
   if(typeof renderContratosConfig === 'function') renderContratosConfig();
+  /* Aniversariantes (aniversariantes.js) — só o Administrador */
+  if(typeof renderConfigAniversariantes === 'function') renderConfigAniversariantes();
   const podeEditar = hasPermission('configuracoes','editar');
   document.getElementById('rule-profissional').checked=CLINIC_SETTINGS.blockStaff !== false;
   document.getElementById('rule-cliente').checked=CLINIC_SETTINGS.blockClient !== false;
@@ -1043,33 +1048,165 @@ setInterval(processWhatsAppReminders,60000);
 
 /* =========================================================
    CLIENTES
+   ---------------------------------------------------------
+   A listagem pede ao banco só a página exibida (10 por vez):
+   busca, filtros e contagem rodam no Postgres (listar_clientes)
+   sobre todos os registros que o perfil pode ler. Os demais
+   módulos continuam usando DB.clients, carregado na entrada.
    ========================================================= */
-function renderClientes(){
-  const filtro = (document.getElementById('busca-cliente').value||'').toLowerCase().trim();
-  const filtroDig = filtro.replace(/\D/g,'');
-  const tbody = document.getElementById('tbody-clientes');
-  const list = DB.clients.filter(c=> String(c.name||'').toLowerCase().includes(filtro)
-      || (filtroDig && (cleanPhone(c.phone).includes(filtroDig) || String(c.cpf||'').replace(/\D/g,'').includes(filtroDig))))
-    .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
-  document.getElementById('empty-clientes').style.display = DB.clients.length===0 ? 'block':'none';
-  document.getElementById('btn-novo-cliente').style.display = hasPermission('clientes','criar') ? '' : 'none';
-  const podeExcluir = hasPermission('clientes','excluir');
-  tbody.innerHTML = list.map(c=>`
-    <tr>
-      <td><strong>${escapeHtml(c.name)}</strong>${temAlergia(c)
-        ? `<span class="marca-alergia" title="Alergias: ${escapeAttr(c.allergies)}">⚠️</span>` : ''}</td>
-      <td>${escapeHtml(c.cpf||'—')}</td>
-      <td>${escapeHtml(c.phone||'—')}</td>
-      <td>${escapeHtml(c.email||'—')}</td>
-      <td>${escapeHtml(c.origin||'—')}</td>
-      <td class="row-actions">
-        <button class="icon-btn" onclick="openClientModal('${idJs(c.id)}')" title="Abrir ficha">${ICON_EDIT}</button>
-        <button class="icon-btn" onclick="openWhatsAppClient('${idJs(c.id)}')" title="WhatsApp">💬</button>
-        ${podeExcluir ? `<button class="icon-btn danger" onclick="deleteClient('${idJs(c.id)}')" title="Excluir">${ICON_TRASH}</button>` : ''}
-      </td>
-    </tr>`).join('');
+const ICON_VER = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const CLIENTES_POR_PAGINA = 10;
+const FILTROS_CLIENTES_PADRAO = Object.freeze({busca:'', situacao:'ativos', plano:'', aniversario:''});
+let filtrosClientes = {...FILTROS_CLIENTES_PADRAO, pagina:1};
+let seqListaClientes = 0;
+let timerBuscaCliente = null;
+
+function filtrosClientesAlterados(){
+  return Object.keys(FILTROS_CLIENTES_PADRAO).some(k => filtrosClientes[k] !== FILTROS_CLIENTES_PADRAO[k]);
 }
-document.getElementById('busca-cliente').addEventListener('input', renderClientes);
+
+/* Chamado na troca de aba e pelo tempo real: recarrega a página atual
+   e a seção de aniversariantes do mês. */
+function renderClientes(){
+  carregarListaClientes();
+  if(typeof renderAniversariantesMes === 'function') renderAniversariantesMes();
+}
+
+function linhaCliente(c, podeEditar, podeExcluir){
+  const ativo = c.status !== 'inativo';
+  const alergia = temAlergia({allergies: c.alergias})
+    ? `<span class="marca-alergia" title="Alergias: ${escapeAttr(c.alergias)}" aria-label="Alergias: ${escapeAttr(c.alergias)}">⚠️</span>` : '';
+  const sub = [c.telefone, c.plano].filter(Boolean).map(t => `<span>${escapeHtml(t)}</span>`).join(' · ');
+  return `
+    <tr${ativo ? '' : ' class="inativo"'}>
+      <td class="col-foto">${htmlAvatar(c.nome, c.foto, {cor: c.cor})}</td>
+      <td><div class="cliente-nome"><strong>${escapeHtml(c.nome)}</strong>${alergia}</div>
+        ${sub ? `<div class="cliente-sub">${sub}</div>` : ''}
+        ${ativo ? '' : '<span class="pill cancelado pill-movel">Inativo</span>'}</td>
+      <td class="col-tel">${escapeHtml(c.telefone || '—')}</td>
+      <td class="col-plano">${c.plano ? `<span class="pill servico">${escapeHtml(c.plano)}</span>` : '<span class="texto-suave">—</span>'}</td>
+      <td class="col-status">${ativo ? '<span class="pill concluido">Ativo</span>' : '<span class="pill cancelado">Inativo</span>'}</td>
+      <td class="row-actions">
+        <button class="icon-btn" onclick="openClientModal('${idJs(c.id)}')" title="${podeEditar ? 'Editar ficha' : 'Ver ficha'}"
+                aria-label="${podeEditar ? 'Editar ficha de' : 'Ver ficha de'} ${escapeAttr(c.nome)}">${podeEditar ? ICON_EDIT : ICON_VER}</button>
+        <button class="icon-btn" onclick="openWhatsAppClient('${idJs(c.id)}')" title="WhatsApp" aria-label="WhatsApp de ${escapeAttr(c.nome)}">💬</button>
+        ${podeExcluir ? `<button class="icon-btn danger" onclick="deleteClient('${idJs(c.id)}')" title="Excluir" aria-label="Excluir ${escapeAttr(c.nome)}">${ICON_TRASH}</button>` : ''}
+      </td>
+    </tr>`;
+}
+
+function pintarOpcoesPlano(planos){
+  const sel = document.getElementById('filtro-cliente-plano');
+  if(!sel) return;
+  const nomes = (planos || []).filter(p => p && p !== '__sem_plano__');
+  /* Plano filtrado que deixou de existir continua na lista até limpar. */
+  if(filtrosClientes.plano && filtrosClientes.plano !== '__sem_plano__' && !nomes.includes(filtrosClientes.plano)) nomes.push(filtrosClientes.plano);
+  sel.innerHTML = '<option value="">Todos os planos</option><option value="__sem_plano__">Sem plano ativo</option>' +
+    nomes.map(n => `<option value="${escapeAttr(n)}">${escapeHtml(n)}</option>`).join('');
+  sel.value = filtrosClientes.plano;
+}
+
+async function carregarListaClientes(){
+  const tbody = document.getElementById('tbody-clientes');
+  const card = document.getElementById('card-clientes');
+  const pag = document.getElementById('pag-clientes');
+  if(!tbody || !card) return;
+  document.getElementById('btn-novo-cliente').style.display = hasPermission('clientes','criar') ? '' : 'none';
+  document.getElementById('btn-limpar-filtros-clientes').hidden = !filtrosClientesAlterados();
+
+  const seq = ++seqListaClientes;
+  card.classList.add('carregando');
+  card.setAttribute('aria-busy', 'true');
+  if(!tbody.childElementCount){
+    tbody.innerHTML = Array.from({length: 4}, () =>
+      '<tr class="linha-esqueleto" aria-hidden="true"><td class="col-foto"><span class="avatar-foto avatar-md"></span></td>' +
+      '<td><span class="barra-esqueleto"></span></td><td class="col-tel"><span class="barra-esqueleto curta"></span></td>' +
+      '<td class="col-plano"><span class="barra-esqueleto curta"></span></td><td><span class="barra-esqueleto curta"></span></td><td></td></tr>').join('');
+  }
+
+  const r = await rpc('listar_clientes', {p_filtros: {...filtrosClientes, porPagina: CLIENTES_POR_PAGINA}});
+  /* Resposta de um filtro anterior chegou depois da atual: descarta. */
+  if(seq !== seqListaClientes) return;
+  card.classList.remove('carregando');
+  card.removeAttribute('aria-busy');
+
+  if(!r.ok){
+    document.getElementById('empty-clientes').style.display = 'none';
+    pag.hidden = true;
+    tbody.innerHTML = `<tr><td colspan="6"><div class="lista-estado" role="alert">Não foi possível carregar os clientes. ${escapeHtml(r.erro)}
+      <button type="button" class="btn btn-ghost btn-mini" onclick="carregarListaClientes()">Tentar novamente</button></div></td></tr>`;
+    return;
+  }
+
+  const d = r.dados || {};
+  const itens = d.itens || [];
+  const total = Number(d.total) || 0;
+  const porPagina = Number(d.porPagina) || CLIENTES_POR_PAGINA;
+  const paginas = Math.max(1, Math.ceil(total / porPagina));
+  filtrosClientes.pagina = Number(d.pagina) || 1;
+  pintarOpcoesPlano(d.planos);
+
+  const semNenhum = Number(d.totalGeral) === 0;
+  document.getElementById('empty-clientes').style.display = semNenhum ? 'block' : 'none';
+  card.querySelector('table').style.display = semNenhum ? 'none' : '';
+  pag.hidden = semNenhum;
+  if(semNenhum){ tbody.innerHTML = ''; return; }
+
+  if(!itens.length){
+    tbody.innerHTML = `<tr><td colspan="6"><div class="lista-estado">
+      <span class="titulo-emocional">Nenhum cliente encontrado</span>
+      Ajuste a busca ou os filtros.${filtrosClientesAlterados()
+        ? ' <button type="button" class="btn btn-ghost btn-mini" onclick="limparFiltrosClientes()">Limpar filtros</button>' : ''}
+    </div></td></tr>`;
+  }else{
+    const podeEditar = hasPermission('clientes','editar');
+    const podeExcluir = hasPermission('clientes','excluir');
+    tbody.innerHTML = itens.map(c => linhaCliente(c, podeEditar, podeExcluir)).join('');
+    carregarFotos(tbody);
+  }
+
+  document.getElementById('pag-clientes-total').textContent =
+    total === 1 ? '1 cliente encontrado' : `${total.toLocaleString('pt-BR')} clientes encontrados`;
+  document.getElementById('pag-clientes-atual').textContent = `Página ${filtrosClientes.pagina} de ${paginas}`;
+  document.getElementById('pag-clientes-ant').disabled = filtrosClientes.pagina <= 1;
+  document.getElementById('pag-clientes-prox').disabled = filtrosClientes.pagina >= paginas;
+}
+
+/* Qualquer mudança de filtro volta para a primeira página. */
+function mudarFiltroClientes(campo, valor){
+  filtrosClientes[campo] = valor;
+  filtrosClientes.pagina = 1;
+  carregarListaClientes();
+}
+
+function limparFiltrosClientes(){
+  clearTimeout(timerBuscaCliente);
+  filtrosClientes = {...FILTROS_CLIENTES_PADRAO, pagina:1};
+  document.getElementById('busca-cliente').value = '';
+  document.getElementById('filtro-cliente-situacao').value = FILTROS_CLIENTES_PADRAO.situacao;
+  document.getElementById('filtro-cliente-plano').value = '';
+  document.getElementById('filtro-cliente-aniversario').value = '';
+  carregarListaClientes();
+}
+
+function irParaPaginaClientes(passo){
+  filtrosClientes.pagina = Math.max(1, filtrosClientes.pagina + passo);
+  carregarListaClientes();
+  document.getElementById('card-clientes')?.scrollIntoView({block:'nearest'});
+}
+
+/* Busca com espera de 300 ms: uma consulta por pausa na digitação, não por tecla. */
+document.getElementById('busca-cliente').addEventListener('input', ev => {
+  clearTimeout(timerBuscaCliente);
+  const valor = ev.target.value.trim();
+  timerBuscaCliente = setTimeout(() => { if(valor !== filtrosClientes.busca) mudarFiltroClientes('busca', valor); }, 300);
+});
+document.getElementById('filtro-cliente-situacao').addEventListener('change', ev => mudarFiltroClientes('situacao', ev.target.value));
+document.getElementById('filtro-cliente-plano').addEventListener('change', ev => mudarFiltroClientes('plano', ev.target.value));
+document.getElementById('filtro-cliente-aniversario').addEventListener('change', ev => mudarFiltroClientes('aniversario', ev.target.value));
+document.getElementById('btn-limpar-filtros-clientes').addEventListener('click', limparFiltrosClientes);
+document.getElementById('pag-clientes-ant').addEventListener('click', () => irParaPaginaClientes(-1));
+document.getElementById('pag-clientes-prox').addEventListener('click', () => irParaPaginaClientes(1));
 document.getElementById('btn-novo-cliente').addEventListener('click', ()=>openClientModal(null));
 
 /* =========================================================
@@ -1104,6 +1241,7 @@ const TIPOS_EVENTO = {
   aula_pilates:      'Aula de Pilates',
   atendimento:       'Atendimento fisioterapêutico',
   plano:             'Plano contratado',
+  aniversario:       'Felicitações de aniversário',
   nota:              'Anotação'
 };
 
@@ -1467,7 +1605,7 @@ function openClientModal(id){
                : {name:'',cpf:'',birth:'',gender:'',phone:'',email:'',profession:'',
                   emergencyName:'',emergencyPhone:'',cep:'',address:'',number:'',district:'',
                   city:'',state:'',responsible:'',responsibleCpf:'',origin:'',notes:'',
-                  consent:false,color:'#1BAE8C'};
+                  consent:false,color:'#1BAE8C',status:'ativo',foto:''};
   if(!c){ alert('Cliente não encontrado (pode ter sido removido por outra pessoa).'); return; }
   if(!id && !hasPermission('clientes','criar')){ alert('Seu perfil não pode cadastrar clientes.'); return; }
   const podeEditarCadastro = id ? hasPermission('clientes','editar') : true;
@@ -1483,9 +1621,18 @@ function openClientModal(id){
   if(c.origin && !origens.includes(c.origin)) origens.push(c.origin);
 
   /* ---------- ABA 1 · Perfil ---------- */
+  const inativo = String(c.status||'').toLowerCase() === 'inativo';
   const abaPerfil = `
-    <div class="field"><label>Nome completo *</label>
-      <input type="text" id="f-nome" maxlength="150" value="${escapeAttr(c.name)}" placeholder="Nome do paciente"></div>
+    ${htmlEditorFoto({pasta:'clientes', nome:c.name, foto:c.foto, cor:c.color, podeEditar:podeEditarCadastro})}
+    <div class="field-row">
+      <div class="field" style="flex:2"><label for="f-nome">Nome completo *</label>
+        <input type="text" id="f-nome" maxlength="150" value="${escapeAttr(c.name)}" placeholder="Nome do paciente"></div>
+      <div class="field"><label for="f-situacao">Situação do cadastro</label>
+        <select id="f-situacao">
+          <option value="ativo"${inativo?'':' selected'}>Ativo</option>
+          <option value="inativo"${inativo?' selected':''}>Inativo</option>
+        </select></div>
+    </div>
     <div class="field-row">
       <div class="field"><label>CPF</label><input type="text" id="f-cpf" inputmode="numeric" maxlength="14" value="${escapeAttr(c.cpf||'')}"></div>
       <div class="field"><label>Data de nascimento</label><input type="date" id="f-nascimento" value="${escapeAttr(String(c.birth||'').slice(0,10))}"></div>
@@ -1729,6 +1876,7 @@ function openClientModal(id){
           prefContato:val('f-pref-contato'), prefObservacoes:val('f-pref-obs'),
           consent:document.getElementById('f-consent').checked,
           notes:val('f-notas'),
+          status: val('f-situacao') === 'inativo' ? 'inativo' : 'ativo',
           color:corSegura(document.getElementById('f-cor-cliente')?.value)
         };
         const cpfDig = rec.cpf.replace(/\D/g,'');
@@ -1748,6 +1896,20 @@ function openClientModal(id){
         }
         const r = await save('clients');
         if(!r.ok) return;
+
+        /* Foto: o arquivo vai para a pasta do cliente (que agora existe)
+           e só então o caminho é gravado na ficha. */
+        const rf = await gravarFotoEditada(clientId, async caminho => {
+          const reg = DB.clients.find(x=>x.id===clientId);
+          if(!reg) return {ok:false, erro:'O cadastro foi removido por outra pessoa.'};
+          reg.foto = caminho;
+          return save('clients', {silencioso:true});
+        });
+        if(!rf.ok){
+          /* O cadastro já está gravado: fechar evita salvar de novo um cliente novo em duplicidade. */
+          alert('O cadastro foi salvo, mas a foto não: ' + rf.erro + ' Abra a ficha e tente de novo.');
+          closeModal(); renderClientes(); return;
+        }
       }
 
       /* A avaliação só é gravada se algo foi realmente preenchido. */
@@ -1802,8 +1964,11 @@ function openClientModal(id){
     } : null,
     onDelete: id && hasPermission('clientes','excluir') ? async ()=>{
       if(!podeExcluirCliente(id)) return false;
+      const foto = c.foto;
       DB.clients = DB.clients.filter(x=>x.id!==id);
-      await save('clients'); renderClientes(); return true;
+      const r = await save('clients');
+      if(r.ok && foto) await removerArquivoFoto(foto);
+      renderClientes(); return true;
     } : null
   });
   if(id && typeof pintarContratosDaFicha === 'function') pintarContratosDaFicha(id);
@@ -1820,8 +1985,12 @@ async function deleteClient(id){
   if(!hasPermission('clientes','excluir')){ alert('Seu perfil não pode excluir clientes.'); return; }
   if(!podeExcluirCliente(id)) return;
   if(confirm('Excluir este cliente?')){
+    const foto = DB.clients.find(c=>c.id===id)?.foto;
     DB.clients = DB.clients.filter(c=>c.id!==id);
-    await save('clients'); renderClientes();
+    const r = await save('clients');
+    /* A foto sai junto: o bucket não guarda imagem de cadastro excluído. */
+    if(r.ok && foto) await removerArquivoFoto(foto);
+    renderClientes();
   }
 }
 
@@ -1840,7 +2009,7 @@ function renderFuncionarios(){
   tbody.innerHTML = DB.staff.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))).map(s=>`
     <tr${s.active===false?' style="opacity:.55"':''}>
       <td><span class="swatch" style="background:${corSegura(s.color)}"></span></td>
-      <td><strong>${escapeHtml(s.name)}</strong></td>
+      <td><div class="cliente-nome">${htmlAvatar(s.name, s.foto, {tamanho:'sm', cor:s.color})}<strong>${escapeHtml(s.name)}</strong></div></td>
       <td>${escapeHtml(s.role||'—')}</td>
       <td>${escapeHtml(((s.council||'') + (s.councilNumber ? ' / ' + s.councilNumber : '')) || '—')}</td>
       <td>${escapeHtml(s.specialty||'—')}</td>
@@ -1852,6 +2021,7 @@ function renderFuncionarios(){
         ${podeExcluir && String(s.id)!==String(CURRENT_USER_ID) ? `<button class="icon-btn danger" onclick="deleteStaff('${idJs(s.id)}')" title="Excluir">${ICON_TRASH}</button>` : ''}
       </td>
     </tr>`).join('');
+  carregarFotos(tbody);
 }
 document.getElementById('btn-novo-funcionario').addEventListener('click', ()=>openStaffModal(null));
 
@@ -1866,8 +2036,10 @@ function openStaffModal(id){
   const eu = String(id)===String(CURRENT_USER_ID);
 
   const bodyHtml = `
+    ${htmlEditorFoto({pasta:'funcionarios', nome:s.name, foto:s.foto, cor:s.color, podeEditar})}
     <div class="field"><label>Nome completo</label><input type="text" id="f-nome" maxlength="150" value="${escapeAttr(s.name)}" placeholder="Nome do profissional"></div>
     <div class="field-row"><div class="field"><label>CPF (usado no login)</label><input type="text" id="f-cpf" inputmode="numeric" maxlength="14" value="${escapeAttr(s.cpf||'')}"></div><div class="field"><label>RG</label><input type="text" id="f-rg" maxlength="20" value="${escapeAttr(s.rg||'')}"></div></div>
+    <div class="field" style="max-width:240px"><label for="f-nascimento">Data de nascimento</label><input type="date" id="f-nascimento" max="${hojeISO()}" value="${escapeAttr(String(s.birth||'').slice(0,10))}"></div>
     <div class="field-row"><div class="field"><label>Perfil de acesso</label><select id="f-perfil">${perfis.map(p=>`<option ${s.role===p?'selected':''}>${escapeHtml(p)}</option>`).join('')}</select></div>
       <div class="field"><label>Tipo de vínculo</label><select id="f-vinculo">${vinculos.map(v=>`<option ${s.vinculo===v?'selected':''}>${v}</option>`).join('')}</select></div></div>
     <div class="field"><label>Especialidade / Serviços habilitados</label><input type="text" id="f-especialidade" maxlength="150" value="${escapeAttr(s.specialty||'')}" placeholder="Ex: Fisioterapia, Pilates"></div>
@@ -1915,7 +2087,8 @@ function openStaffModal(id){
         councilNumber:document.getElementById('f-registro').value.trim(),
         pix:document.getElementById('f-pix').value.trim(),
         phone:document.getElementById('f-telefone').value.trim(),
-        color:corSegura(document.getElementById('f-cor-profissional').value)
+        color:corSegura(document.getElementById('f-cor-profissional').value),
+        birth:document.getElementById('f-nascimento').value
       };
       if(id) registro.active = document.getElementById('f-ativo').checked;
 
@@ -1924,6 +2097,16 @@ function openStaffModal(id){
       });
       if(!r.ok){ mostrarErro(r.erro); return; }
       incorporarRegistro('staff', r.dados.funcionario);
+
+      /* Foto: arquivo na pasta do funcionário e caminho gravado pela função
+         do servidor (que também apaga a foto anterior). */
+      const sid = r.dados.funcionario.id;
+      const rf = await gravarFotoEditada(sid, async caminho => {
+        const r2 = await chamarFuncao('funcionarios', {acao:'atualizar', id:sid, registro:{foto:caminho}});
+        if(r2.ok) incorporarRegistro('staff', r2.dados.funcionario);
+        return r2;
+      });
+      if(!rf.ok) alert('O cadastro foi salvo, mas a foto não: ' + rf.erro + ' Abra o cadastro e tente de novo.');
       closeModal(); renderFuncionarios(); renderCalendar();
     } : null,
     onDelete: id && !eu && hasPermission('funcionarios','excluir') ? async ()=>{
@@ -4361,13 +4544,14 @@ function renderFichaCheckin(){
 
   alvo.innerHTML = htmlAlertaClinico(checkinAlunoId) + `
     <div class="ficha-aluno">
-      <div class="avatar" style="${cor?`background:linear-gradient(145deg, ${cor}, ${cor}cc)`:''}">${escapeHtml(iniciais(c.name))}</div>
+      <div class="avatar"${c.foto?` data-foto="${escapeAttr(c.foto)}"`:''} style="${cor?`background:linear-gradient(145deg, ${cor}, ${cor}cc)`:''}">${escapeHtml(iniciais(c.name))}</div>
       <div class="info">
         <div class="nome">${escapeHtml(c.name)}</div>
         <div class="sub">${plano ? escapeHtml(plano.nomePlano||'Plano') : 'Sem plano ativo'}${ultima ? ' · última presença em ' + formatDateBR(ultima) : ''}</div>
       </div>
       ${plano ? `<div class="num">${s.restantes}<small>aulas restantes</small></div>` : ''}
     </div>`;
+  carregarFotos(alvo);
   atualizarAvisoCheckin();
 }
 
@@ -4833,7 +5017,7 @@ function mostrarAlunoLido(cliente){
   alvo.innerHTML = `
     ${htmlAlertaClinico(cliente.id)}
     <div class="ficha-aluno">
-      <div class="avatar">${escapeHtml(iniciais(cliente.name))}</div>
+      <div class="avatar"${cliente.foto?` data-foto="${escapeAttr(cliente.foto)}"`:''}>${escapeHtml(iniciais(cliente.name))}</div>
       <div class="info">
         <div class="nome">${escapeHtml(cliente.name)}</div>
         <div class="sub">${plano ? escapeHtml(plano.nomePlano||'Plano') : 'Sem plano ativo'}</div>
@@ -4848,6 +5032,7 @@ function mostrarAlunoLido(cliente){
       <button type="button" class="btn btn-primary" style="flex:1;justify-content:center"
               onclick="confirmarPresencaLida('${idJs(cliente.id)}')">Confirmar presença</button>
     </div>`;
+  carregarFotos(alvo);
 }
 
 function voltarAoScanner(){
@@ -5538,6 +5723,8 @@ async function entrarComSessao(sessao){
   const inicial = hasPermission('calendario','ver') ? 'calendario' : ACCESS_SCREENS.find(s=>hasPermission(s,'ver'));
   if(inicial) switchView(inicial);
   assinarAlteracoes();
+  /* Aniversariantes do dia: o banco decide se é a primeira entrada de hoje. */
+  if(typeof verificarAniversariantesDoDia === 'function') verificarAniversariantesDoDia();
   return true;
 }
 
@@ -5573,6 +5760,8 @@ function limparMemoria(){
   REMOTO_OK = false;
   CURRENT_USER_ID = null;
   closeModal();
+  if(typeof fecharAniversariantes === 'function') fecharAniversariantes();
+  if(typeof limparCacheFotos === 'function') limparCacheFotos();
 }
 
 async function logoutCRM(motivo){
@@ -5589,6 +5778,12 @@ async function logoutCRM(motivo){
 (async function init(){
   limparCacheLegado();
   document.getElementById('app').style.visibility = 'hidden';
+  /* Os scripts seguintes (contratos, fotos, aniversariantes) ainda não rodaram
+     quando este arquivo termina; uma sessão restaurada rápido demais abriria
+     o sistema sem eles (ex.: sem o pop-up de aniversariantes). */
+  if(document.readyState === 'loading'){
+    await new Promise(r => document.addEventListener('DOMContentLoaded', r, {once:true}));
+  }
 
   if(!CONFIG_OK){
     mostrarFalhaDeConexao('Configuração do Supabase ausente (env.js). Rode "npm run build".');

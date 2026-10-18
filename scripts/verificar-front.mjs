@@ -24,6 +24,38 @@ function criarSupabaseFalso() {
   const usuarios = [];          // {id, email, password}
   let sessao = null;
   const ouvintesAuth = [];
+  const armazenamento = { enviados: [], removidos: [] };
+  const felicitacoes = [];
+  const popupVistos = new Set();
+  /* "Hoje" fixo para as regras de aniversário simuladas. */
+  const HOJE = '2026-10-18';
+  const semAcento = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const digitos = v => String(v ?? '').replace(/\D/g, '');
+  const clienteAtivo = d => String(d.status || 'ativo').toLowerCase() !== 'inativo';
+  const cfgAniv = () => ({ popupAtivo: true, incluirFuncionarios: true, incluirInativos: false, secaoMesAtiva: true,
+    mostrarIdade: false, regra29Fev: '28fev', ...(tab('app_config').find(c => c.chave === 'birthdaySettings')?.valor || {}) });
+  const planoDe = id => {
+    const p = tab('student_plans').filter(x => x.data.clientId === id && !['cancelado', 'encerrado'].includes(String(x.data.status || '').toLowerCase()))
+      .sort((a, b) => String(b.data.dataInicio || '').localeCompare(String(a.data.dataInicio || '')))[0];
+    return p ? (p.data.nomePlano || 'Plano ativo') : null;
+  };
+  /* Mesma regra de public.aniversariantes (sem 29/02, que o teste do banco cobre). */
+  function aniversariantesFalso(escopo) {
+    const cfg = cfgAniv();
+    const [ano, mes, dia] = HOJE.split('-').map(Number);
+    if (escopo === 'mes' && !cfg.secaoMesAtiva) return { hoje: HOJE, ativo: false, itens: [] };
+    const pessoas = [
+      ...tab('clients').filter(c => cfg.incluirInativos || clienteAtivo(c.data))
+        .map(c => ({ tipo: 'cliente', id: c.id, nome: c.data.name, foto: c.data.foto || null, telefone: c.data.phone || null, podeVerTelefone: true, birth: c.data.birth })),
+      ...(escopo === 'dia' && cfg.incluirFuncionarios ? tab('staff').filter(s => s.active)
+        .map(s => ({ tipo: 'funcionario', id: s.id, nome: s.data.name, foto: s.data.foto || null, telefone: s.data.phone || null, podeVerTelefone: true, birth: s.data.birth })) : [])
+    ];
+    const itens = pessoas.filter(p => /^\d{4}-\d{2}-\d{2}$/.test(p.birth || '')).map(({ birth, ...p }) => {
+      const [a, m, d] = birth.split('-').map(Number);
+      return { ...p, dia: d, mes: m, nascDia: d, nascMes: m, hoje: m === mes && d === dia, idade: cfg.mostrarIdade ? ano - a : null };
+    }).filter(p => escopo === 'dia' ? p.hoje : p.mes === mes).sort((x, y) => x.dia - y.dia || x.nome.localeCompare(y.nome));
+    return { hoje: HOJE, ativo: true, itens };
+  }
   /* Políticas contratuais: imitação simples das RPCs do banco. */
   const catalogo = lerCatalogo();
   const politicas = [{ id: 'politica-inicial', status: 'rascunho', estado: 'rascunho', origem: 'migracao_inicial',
@@ -43,6 +75,40 @@ function criarSupabaseFalso() {
       return p;
     },
     estado_inicial: () => ({ temFuncionarios: tab('staff').length > 0 }),
+    listar_clientes: ({ p_filtros: f = {} }) => {
+      const b = semAcento(f.busca).trim(), dg = digitos(f.busca);
+      const mesHoje = Number(HOJE.slice(5, 7)), diaHoje = Number(HOJE.slice(8, 10));
+      const lista = tab('clients').map(c => ({ c, plano: planoDe(c.id) })).filter(({ c, plano }) => {
+        const x = c.data;
+        if (b && !semAcento(x.name).includes(b) && !(dg.length >= 3 && (digitos(x.cpf).includes(dg) || digitos(x.phone).includes(dg)))) return false;
+        if (f.situacao === 'ativos' && !clienteAtivo(x)) return false;
+        if (f.situacao === 'inativos' && clienteAtivo(x)) return false;
+        if (f.plano === '__sem_plano__' ? plano : (f.plano && plano !== f.plano)) return false;
+        const m = /^\d{4}-(\d{2})-(\d{2})/.exec(x.birth || '');
+        if (f.aniversario === 'hoje' && !(m && +m[1] === mesHoje && +m[2] === diaHoje)) return false;
+        if (f.aniversario === 'mes' && !(m && +m[1] === mesHoje)) return false;
+        return true;
+      }).sort((p, q) => semAcento(p.c.data.name).localeCompare(semAcento(q.c.data.name)));
+      const por = Math.min(50, Math.max(1, Number(f.porPagina) || 10));
+      const total = lista.length;
+      const pagina = Math.min(Math.max(1, Number(f.pagina) || 1), Math.max(1, Math.ceil(total / por)));
+      const itens = lista.slice((pagina - 1) * por, pagina * por).map(({ c, plano }) => ({
+        id: c.id, nome: c.data.name, telefone: c.data.phone || null, foto: c.data.foto || null, cor: c.data.color || null,
+        alergias: c.data.allergies || null, plano, status: clienteAtivo(c.data) ? 'ativo' : 'inativo' }));
+      const planos = [...new Set(tab('clients').map(c => planoDe(c.id)).filter(Boolean))].sort();
+      return { total, totalGeral: tab('clients').length, pagina, porPagina: por, itens, planos };
+    },
+    aniversariantes: ({ p_escopo }) => aniversariantesFalso(p_escopo),
+    popup_aniversariantes: () => {
+      if (!cfgAniv().popupAtivo) return { mostrar: false };
+      const r = aniversariantesFalso('dia');
+      if (!r.itens.length) return { mostrar: false };
+      const k = sessao.user.id + '|' + HOJE;
+      if (popupVistos.has(k)) return { mostrar: false };
+      popupVistos.add(k);
+      return { ...r, mostrar: true };
+    },
+    registrar_felicitacao: (a) => { felicitacoes.push(a); return null; },
     salvar_config: ({ p_chave, p_valor }) => {
       const t = tab('app_config'); const i = t.findIndex(r => r.chave === p_chave);
       if (i >= 0) t[i].valor = p_valor; else t.push({ chave: p_chave, valor: p_valor });
@@ -128,10 +194,13 @@ function criarSupabaseFalso() {
     },
     channel() { const c = { on() { return c; }, subscribe() { return c; } }; return c; },
     removeChannel() {},
-    storage: { from: () => ({
-      async upload() { return { error: null }; },
+    storage: { from: (bucket) => ({
+      async upload(path) { armazenamento.enviados.push({ bucket, path }); return { data: { path }, error: null }; },
       async createSignedUrl() { return { data: { signedUrl: 'https://exemplo/assinado' }, error: null }; },
-      async remove() { return { error: null }; }
+      async createSignedUrls(paths) {
+        return { data: paths.map(p => ({ path: p, signedUrl: 'https://falso.supabase.co/assinado/' + p, error: null })), error: null };
+      },
+      async remove(paths) { armazenamento.removidos.push(...paths.map(path => ({ bucket, path }))); return { error: null }; }
     }) }
   };
 
@@ -146,9 +215,23 @@ function criarSupabaseFalso() {
     }
     if (rota === '/api/funcionarios' && corpo.acao === 'criar') {
       const id = 'st' + Math.random().toString(36).slice(2);
-      const linha = { id, cpf: corpo.registro.cpf, role: corpo.registro.role, active: true, data: { name: corpo.registro.name, color: corpo.registro.color } };
+      const linha = { id, cpf: corpo.registro.cpf, role: corpo.registro.role, active: true,
+        data: { name: corpo.registro.name, color: corpo.registro.color, phone: corpo.registro.phone, birth: corpo.registro.birth } };
       tab('staff').push(linha);
       return [200, { sucesso: true, funcionario: { ...linha.data, id, cpf: linha.cpf, role: linha.role, active: true } }];
+    }
+    if (rota === '/api/funcionarios' && corpo.acao === 'atualizar') {
+      const linha = tab('staff').find(x => x.id === corpo.id);
+      if (!linha) return [404, { erro: 'Funcionário não encontrado.' }];
+      const { role, cpf, active, ...resto } = corpo.registro || {};
+      const fotoAntiga = linha.data.foto;
+      Object.assign(linha.data, resto);
+      if (role) linha.role = role;
+      if (cpf) linha.cpf = cpf;
+      if (active !== undefined) linha.active = active;
+      /* O servidor apaga a foto anterior ao trocar ou remover. */
+      if (fotoAntiga && fotoAntiga !== linha.data.foto) armazenamento.removidos.push({ bucket: 'fotos', path: fotoAntiga });
+      return [200, { sucesso: true, funcionario: { ...linha.data, id: linha.id, cpf: linha.cpf, role: linha.role, active: linha.active } }];
     }
     if (rota === '/api/contratos') return apiContratos(corpo);
     return [400, { erro: 'rota não simulada' }];
@@ -199,7 +282,7 @@ function criarSupabaseFalso() {
     return [400, { erro: 'ação não simulada' }];
   }
 
-  return { cliente, tabelas, api, politicas };
+  return { cliente, tabelas, api, politicas, armazenamento, felicitacoes };
 }
 
 /* ---------------- montagem da página ---------------- */
@@ -220,7 +303,8 @@ w.addEventListener('unhandledrejection', e => erros.push('promise: ' + (e.reason
 w.Element.prototype.scrollIntoView = () => {};
 w.alert = m => { alertas.push(String(m)); };
 w.confirm = () => true;
-w.open = () => null;
+const aberturas = [];
+w.open = (...a) => { aberturas.push(a); return null; };
 w.print = () => {};
 if (!w.TextEncoder) w.TextEncoder = TextEncoder;
 if (!w.crypto.randomUUID) w.crypto.randomUUID = () => crypto.randomUUID();
@@ -240,7 +324,7 @@ const alertas = [];
 
 /* Tags <script> de verdade: scripts clássicos dividem o escopo global
    (um const de dados.js é visível em app.js), coisa que eval() não faz. */
-for (const arq of ['js/dados.js', 'js/app.js', 'js/contratos-regras.js', 'js/contratos.js', 'js/contratos-emissao.js']) {
+for (const arq of ['js/dados.js', 'js/app.js', 'js/contratos-regras.js', 'js/contratos.js', 'js/contratos-emissao.js', 'js/fotos.js', 'js/aniversariantes.js']) {
   const tag = w.document.createElement('script');
   tag.textContent = readFileSync(join(pub, arq), 'utf8');
   w.document.body.appendChild(tag);
@@ -304,7 +388,10 @@ confere(falso.tabelas.staff.length === 2 && !modalAberto(), 'funcionário criado
 w.switchView('clientes'); clicar($('btn-novo-cliente'));
 preencher('f-nome', 'Maria <script>x</script>'); preencher('f-telefone', '86999990000'); preencher('f-alergias', 'Dipirona'); await salvarModal();
 confere(falso.tabelas.clients?.length === 1, 'cliente gravado');
-confere(!$('tbody-clientes').innerHTML.includes('<script>') && $('tbody-clientes').querySelector('.marca-alergia'),
+/* O nome também vai para os aria-label dos botões; o serializador do DOM não
+   escapa "<" dentro de atributos, por isso a prova é a ausência do elemento. */
+confere(!$('tbody-clientes').querySelector('script') && /Maria <script>x<\/script>/.test($('tbody-clientes').textContent)
+  && $('tbody-clientes').querySelector('.marca-alergia'),
   'nome com HTML é escapado e alergia aparece marcada');
 
 console.log('\n— Agenda');
@@ -466,6 +553,165 @@ confere(/incorretos/.test($('login-error').textContent), 'senha errada é recusa
 preencher('login-password', 'SenhaForte123');
 await w.performLogin(); await espera(120);
 confere($('app').style.visibility === 'visible' && w.eval('DB.clients.length') === 1, 'novo login recarrega os dados do servidor');
+
+console.log('\n— Clientes: listagem paginada e filtros');
+/* 24 cadastros a mais, direto no banco falso: 4 inativos, 1 com acento,
+   2 aniversariantes de hoje (18/10) e 1 do mês. */
+for (let i = 1; i <= 24; i++) {
+  const n = String(i).padStart(2, '0');
+  falso.tabelas.clients.push({ id: 'cx' + n, data: {
+    name: i === 7 ? 'Conceição Araújo' : 'Cliente ' + n,
+    phone: i === 3 ? '' : '(86) 9' + n + '00-00' + n,
+    cpf: '000000000' + n,
+    status: i % 6 === 0 ? 'inativo' : 'ativo',
+    birth: i === 3 ? '1990-10-18' : i === 5 ? '1985-10-18' : i === 9 ? '1970-10-02' : '1980-0' + ((i % 9) + 1) + '-15'
+  } });
+}
+await w.recarregarTabela('clients'); await espera(400);
+w.switchView('clientes'); await espera(60);
+const linhas = () => [...$('tbody-clientes').querySelectorAll('tr')];
+confere(linhas().length === 10, 'mostra 10 clientes por página', linhas().length);
+confere(/21 clientes encontrados/.test($('pag-clientes-total').textContent) && /Página 1 de 3/.test($('pag-clientes-atual').textContent),
+  'total (só ativos, por padrão) e página atual', $('pag-clientes-total').textContent + ' / ' + $('pag-clientes-atual').textContent);
+confere($('pag-clientes-ant').disabled && !$('pag-clientes-prox').disabled, 'Anterior desabilitado na primeira página');
+confere(!!$('tbody-clientes').querySelector('.avatar-foto .avatar-iniciais') && !!$('tbody-clientes').querySelector('.pill.concluido'),
+  'linha com avatar de iniciais e status');
+clicar($('pag-clientes-prox')); await espera(40);
+confere(/Página 2 de 3/.test($('pag-clientes-atual').textContent) && linhas().length === 10, 'Próxima leva à página 2');
+clicar($('pag-clientes-prox')); await espera(40);
+confere(/Página 3 de 3/.test($('pag-clientes-atual').textContent) && linhas().length === 1 && $('pag-clientes-prox').disabled,
+  'última página com o restante e Próxima desabilitado');
+const busca = $('busca-cliente');
+busca.value = 'conceicao'; busca.dispatchEvent(new w.Event('input', { bubbles: true }));
+await espera(100);
+confere(/Página 3/.test($('pag-clientes-atual').textContent), 'busca espera a pausa na digitação (debounce)');
+await espera(350);
+confere(linhas().length === 1 && /Conceição Araújo/.test($('tbody-clientes').textContent) && /Página 1 de 1/.test($('pag-clientes-atual').textContent),
+  'busca sem acento acha "Conceição" em toda a base e volta à página 1');
+confere(!$('btn-limpar-filtros-clientes').hidden, 'botão Limpar filtros aparece com filtro ativo');
+busca.value = '000000000 11'; busca.dispatchEvent(new w.Event('input', { bubbles: true })); await espera(400);
+confere(linhas().length === 1 && /Cliente 11/.test($('tbody-clientes').textContent), 'busca por CPF');
+busca.value = '91100'; busca.dispatchEvent(new w.Event('input', { bubbles: true })); await espera(400);
+confere(linhas().length === 1 && /Cliente 11/.test($('tbody-clientes').textContent), 'busca por telefone');
+clicar($('btn-limpar-filtros-clientes')); await espera(40);
+confere(busca.value === '' && /21 clientes/.test($('pag-clientes-total').textContent) && $('btn-limpar-filtros-clientes').hidden, 'Limpar filtros restaura a lista');
+preencher('filtro-cliente-situacao', 'inativos'); await espera(40);
+confere(linhas().length === 4 && linhas().every(l => /Inativo/.test(l.textContent)), 'filtro de situação: inativos');
+preencher('filtro-cliente-situacao', 'todos'); await espera(40);
+confere(/25 clientes/.test($('pag-clientes-total').textContent), 'filtro de situação: todos');
+preencher('filtro-cliente-aniversario', 'hoje'); await espera(40);
+confere(linhas().length === 2, 'filtro combinado: aniversariantes de hoje', linhas().length);
+preencher('filtro-cliente-aniversario', 'mes'); preencher('filtro-cliente-plano', '__sem_plano__'); await espera(40);
+confere(linhas().length === 3, 'filtros combinados: aniversariantes do mês sem plano', linhas().length);
+preencher('filtro-cliente-plano', '2x semana'); await espera(40);
+confere(/Nenhum cliente encontrado/.test($('tbody-clientes').textContent), 'sem resultado mostra aviso amigável');
+clicar($('btn-limpar-filtros-clientes')); await espera(40);
+confere([...$('filtro-cliente-plano').options].some(o => o.value === '2x semana'), 'filtro de plano lista os planos ativos');
+
+console.log('\n— Aniversariantes do mês');
+confere(!$('card-aniv-mes').hidden && $('aniv-mes-lista').querySelectorAll('.aniv-item').length === 3,
+  'seção do mês lista os 3 clientes ativos de outubro', $('aniv-mes-lista').textContent.slice(0, 200));
+const itensMes = [...$('aniv-mes-lista').querySelectorAll('.aniv-item')];
+confere(/^02/.test(itensMes[0].querySelector('.aniv-dia').textContent) && itensMes.filter(i => i.classList.contains('hoje')).length === 2,
+  'ordem por dia e destaque de quem faz aniversário hoje');
+confere(/Outubro/.test($('aniv-mes-sub').textContent) && !/anos/.test($('aniv-mes-lista').textContent), 'mês vigente e idade oculta');
+confere(/Sem WhatsApp válido/.test(itensMes.find(i => /Cliente 03/.test(i.textContent)).textContent),
+  'cliente sem telefone não ganha link (aviso no lugar)');
+preencher('filtro-cliente-situacao', 'inativos'); await espera(40);
+confere($('aniv-mes-lista').querySelectorAll('.aniv-item').length === 3, 'filtro da listagem não mexe na seção do mês');
+clicar($('btn-limpar-filtros-clientes')); await espera(40);
+
+console.log('\n— Pop-up de aniversariantes');
+await w.logoutCRM(); await espera(40);
+preencher('login-cpf', '111.111.111-11'); preencher('login-password', 'SenhaForte123');
+await w.performLogin(); await espera(150);
+confere(!$('aniv-overlay').hidden && /Hoje é dia de celebrar/.test($('aniv-titulo').textContent), 'pop-up abre na primeira entrada do dia');
+const cards = [...$('aniv-lista').querySelectorAll('.aniv-card')];
+confere(cards.length === 2 && cards.every(c => /Aluno/.test(c.textContent)), 'um cartão por aniversariante, identificado como aluno');
+const cardSem = cards.find(c => /Cliente 03/.test(c.textContent));
+const cardCom = cards.find(c => /Cliente 05/.test(c.textContent));
+confere(cardSem.querySelector('button[disabled]') && /Atualize o contato/.test(cardSem.textContent), 'sem telefone válido: botão desabilitado e aviso');
+aberturas.length = 0;
+clicar(cardCom.querySelector('.btn-felicitar')); await espera(30);
+const url = aberturas[0]?.[0] || '';
+const texto = decodeURIComponent(url.split('?text=')[1] || '');
+confere(url.startsWith('https://wa.me/5586905000005?text=') && aberturas[0][1] === '_blank', 'WhatsApp com DDI 55 e número normalizado', url.slice(0, 60));
+confere(/^🎉 Feliz aniversário, Cliente! 🎂/.test(texto) && /Equipe Arabesk Fisioterapia & Saúde 💚$/.test(texto), 'mensagem padrão com o primeiro nome', texto.slice(0, 60));
+confere(falso.felicitacoes.length === 1 && falso.felicitacoes[0].p_id === 'cx05', 'acionamento registrado (sem envio automático)');
+confere(/WhatsApp aberto/.test(cardCom.querySelector('.btn-felicitar').textContent), 'botão indica que o WhatsApp foi aberto');
+clicar($('aniv-fechar')); await espera(20);
+confere($('aniv-overlay').hidden, 'fechar esconde o pop-up');
+await w.logoutCRM(); await espera(40);
+preencher('login-password', 'SenhaForte123');
+await w.performLogin(); await espera(150);
+confere($('app').style.visibility === 'visible' && $('aniv-overlay').hidden, 'não reabre sozinho no mesmo dia para o mesmo usuário');
+clicar($('btn-aniversariantes')); await espera(40);
+confere(!$('aniv-overlay').hidden && $('aniv-lista').querySelectorAll('.aniv-card').length === 2, 'botão 🎂 do topo consulta de novo');
+$('aniv-overlay').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await espera(20);
+confere($('aniv-overlay').hidden, 'Esc fecha o pop-up');
+
+console.log('\n— Foto de perfil');
+w.switchView('clientes'); await espera(40);
+w.openClientModal('cx05'); await espera(20);
+confere(!!$('foto-palco') && /Adicionar foto/.test($('foto-escolher-rotulo').textContent), 'ficha mostra o editor de foto');
+w.lerArquivoFoto(new w.File(['x'], 'animacao.gif', { type: 'image/gif' }));
+confere(/Formato não aceito/.test($('foto-erro').textContent), 'recusa formato fora de JPG/PNG/WebP');
+w.lerArquivoFoto(new w.File([new Uint8Array(11 * 1024 * 1024)], 'grande.jpg', { type: 'image/jpeg' }));
+confere(/10 MB/.test($('foto-erro').textContent), 'recusa arquivo acima de 10 MB');
+w.iniciarEnquadramento({ naturalWidth: 800, naturalHeight: 600 }, 'blob:http://localhost:8888/falso');
+const rec = () => d.querySelector('#foto-palco .foto-recorte');
+confere(rec() && rec().style.width === '176px' && rec().style.left === '-22px' && !$('foto-zoom').hidden,
+  'prévia cobre o círculo, centralizada, com zoom disponível', rec()?.style.cssText);
+w.zoomFoto(2);
+confere(rec().style.width === '352px', 'zoom amplia a imagem');
+$('foto-palco').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+confere(rec().style.left !== '-110px', 'enquadramento ajustável pelo teclado');
+w.exportarFotoRecortada = async () => new w.Blob(['webp'], { type: 'image/webp' });
+await salvarModal(); await espera(40);
+const enviado = falso.armazenamento.enviados.at(-1);
+const fotoCx05 = () => falso.tabelas.clients.find(c => c.id === 'cx05').data.foto;
+confere(enviado && enviado.bucket === 'fotos' && /^clientes\/cx05\/[0-9a-f-]{36}\.webp$/.test(enviado.path) && fotoCx05() === enviado.path && !modalAberto(),
+  'foto enviada para a pasta do cliente e caminho gravado na ficha', enviado);
+await espera(40);
+confere(!!$('tbody-clientes').querySelector(`[data-foto="${enviado.path}"] img.foto-img`), 'listagem exibe a foto (link assinado)');
+w.openClientModal('cx05'); await espera(20);
+confere(/Trocar foto/.test($('foto-escolher-rotulo').textContent) && !$('foto-remover').hidden, 'ficha com foto oferece trocar e remover');
+w.alternarRemocaoFoto();
+confere(/Desfazer remoção/.test($('foto-remover').textContent), 'remoção pode ser desfeita antes de salvar');
+await salvarModal(); await espera(40);
+confere(fotoCx05() === '' && falso.armazenamento.removidos.some(r => r.path === enviado.path), 'remover apaga a referência e o arquivo');
+
+w.switchView('funcionarios'); await espera(20);
+const prof2 = falso.tabelas.staff[1];
+w.openStaffModal(prof2.id); await espera(20);
+preencher('f-nascimento', '1988-10-18');
+w.iniciarEnquadramento({ naturalWidth: 600, naturalHeight: 900 }, 'blob:http://localhost:8888/falso');
+await salvarModal(); await espera(60);
+confere(prof2.data.birth === '1988-10-18' && /^funcionarios\/[^/]+\/[0-9a-f-]{36}\.webp$/.test(prof2.data.foto || '') && !modalAberto(),
+  'funcionário: nascimento e foto gravados pela função do servidor', prof2.data);
+confere(!!$('tbody-funcionarios').querySelector(`[data-foto="${prof2.data.foto}"]`), 'foto do funcionário na listagem');
+
+console.log('\n— Configurações > Aniversariantes');
+w.switchView('configuracoes'); await espera(60);
+confere($('card-aniversariantes').style.display === 'block' && d.querySelectorAll('#aniv-config [data-aniv-opcao]').length === 5,
+  'administrador vê as opções de aniversariantes');
+d.querySelector('#aniv-config [data-aniv-opcao="mostrarIdade"]').checked = true;
+preencher('aniv-regra29', '1mar');
+$('aniv-mensagem').value = 'Parabéns, {primeiro_nome}! Equipe Arabesk';
+$('aniv-mensagem').dispatchEvent(new w.Event('input', { bubbles: true }));
+confere($('aniv-previa').textContent === 'Parabéns, Maria! Equipe Arabesk', 'prévia da mensagem com o nome de exemplo');
+clicar($('btn-salvar-aniv')); await espera(40);
+const cfgSalva = falso.tabelas.app_config.find(c => c.chave === 'birthdaySettings')?.valor || {};
+confere(cfgSalva.mostrarIdade === true && cfgSalva.regra29Fev === '1mar' && /salvas/.test($('aniv-config-status').textContent),
+  'configurações gravadas', cfgSalva);
+await w.recarregarTabela('staff'); await espera(400);
+clicar($('btn-aniversariantes')); await espera(40);
+const cardFunc = [...$('aniv-lista').querySelectorAll('.aniv-card')].find(c => /Funcionário/.test(c.textContent));
+confere(cardFunc && /38 anos/.test(cardFunc.textContent), 'funcionário aparece no pop-up e a idade, habilitada, aparece');
+aberturas.length = 0;
+clicar([...$('aniv-lista').querySelectorAll('.btn-felicitar')][0]); await espera(20);
+confere(/Parab%C3%A9ns%2C%20Cliente!/.test(aberturas[0]?.[0] || ''), 'mensagem editada é usada no WhatsApp', aberturas[0]?.[0]);
+clicar($('aniv-ok')); await espera(20);
 
 console.log('\n— Erros de JavaScript');
 confere(erros.length === 0, 'nenhum erro de JavaScript durante o roteiro', erros);

@@ -127,6 +127,145 @@ confere(!r.ok, 'não anexa em pasta de cliente inexistente');
 r = await tenta('fin', `select * from storage.objects where bucket_id='anexos'`);
 confere(r.ok && r.rows.length === 1, 'financeiro com Clientes:ver vê anexos', r);
 
+console.log('\n— Fotos de perfil (storage e cadastro)');
+const F1 = '0b6f9a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', F2 = '1c7a8b9c-2d3e-4f50-9a1b-2c3d4e5f6a7b';
+const foto = (pasta, id, arq = F1 + '.webp') => `insert into storage.objects (bucket_id,name) values ('fotos','${pasta}/${id}/${arq}')`;
+r = await tenta('recep', foto('clientes', 'c1'));
+confere(r.ok, 'recepção envia foto de cliente existente', r);
+confere(!(await tenta('recep', foto('clientes', 'naoexiste'))).ok, 'não envia foto para cliente inexistente');
+confere(!(await tenta('recep', foto('clientes', 'c1', 'foto.png'))).ok, 'nome de arquivo fora do padrão (uuid.webp/jpg) é recusado');
+confere(!(await tenta('prof', foto('clientes', 'c1', F2 + '.webp'))).ok, 'profissional (Clientes só ver) não envia foto');
+confere(!(await tenta('recep', foto('funcionarios', 's-prof'))).ok, 'recepção sem Funcionários não envia foto de funcionário');
+confere((await tenta('admin', foto('funcionarios', 's-prof'))).ok, 'admin envia foto de funcionário');
+confere((await tenta('fin', `select name from storage.objects where bucket_id='fotos'`)).rows?.length === 2, 'financeiro (Clientes: ver) vê as fotos');
+confere((await tenta('estranho', `select name from storage.objects where bucket_id='fotos'`)).rows?.length === 0, 'usuário sem cadastro não vê fotos');
+await tenta('admin', `select public.salvar_config('permissions', '{"Recepção":{"funcionarios":["ver","editar"]}}')`);
+confere((await tenta('recep', foto('funcionarios', 's-prof', F2 + '.jpg'))).ok, 'com Funcionários: editar, recepção envia foto de profissional');
+confere(!(await tenta('recep', foto('funcionarios', 's-admin'))).ok, 'mas foto de administrador só o administrador envia');
+await tenta('admin', `select public.salvar_config('permissions', '{}')`);
+r = await tenta('recep', `update public.clients set data = data || '{"foto":"clientes/c2/${F1}.webp"}' where id='c1'`);
+confere(!r.ok && /não pertence/.test(r.erro), 'ficha não aceita foto da pasta de outro cliente', r.erro);
+r = await tenta('recep', `update public.clients set data = data || '{"foto":"clientes/c1/${F1}.webp"}' where id='c1'`);
+confere(r.ok && r.n === 1, 'ficha grava o caminho da própria foto', r);
+r = await tenta('servico', `update public.staff set data = data || '{"foto":"funcionarios/s-recep/${F1}.webp"}' where id='s-prof'`);
+confere(!r.ok, 'nem a chave secreta grava foto de outro funcionário');
+r = await tenta('recep', `update public.clients set data = data || '{"status":"pausado"}' where id='c1'`);
+confere(!r.ok && /Situação/.test(r.erro), 'situação do cliente só aceita ativo/inativo', r.erro);
+r = await tenta('prof', `delete from storage.objects where bucket_id='fotos' and name like 'clientes/c1/%' returning name`);
+confere(r.ok && r.rows.length === 0, 'profissional não apaga foto de cliente');
+r = await tenta('recep', `delete from storage.objects where bucket_id='fotos' and name like 'clientes/c1/%' returning name`);
+confere(r.ok && r.rows.length === 1, 'recepção apaga foto de cliente', r);
+
+console.log('\n— Listagem de clientes (paginada no banco)');
+const hojeClinica = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Fortaleza', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const [aH, mH, dH] = hojeClinica.split('-');
+const anoNasc = Number(aH) - 28;
+const outroMes = String(Number(mH) % 12 + 1).padStart(2, '0');
+const outroDia = dH === '01' ? '02' : '01';
+const novos = [
+  ['lc01', { name: 'Ana Lima', birth: `1990-${outroMes}-15` }],
+  ['lc02', { name: 'Conceição Araújo', cpf: '123.456.789-09', phone: '(86) 98888-7777' }],
+  ['lc03', { name: 'Bruno Hoje', birth: `${anoNasc}-${mH}-${dH}`, phone: '(86) 99999-0000' }],
+  ['lc04', { name: 'Carla Inativa', birth: `${dH}/${mH}/${anoNasc}`, status: 'inativo', phone: '86999990001' }],
+  ['lc05', { name: 'Davi Mês', birth: `1999-${mH}-${outroDia}` }]
+];
+for (let i = 6; i <= 23; i++) novos.push(['lc' + String(i).padStart(2, '0'), { name: 'Pessoa ' + String(i).padStart(2, '0'), status: i % 6 === 0 ? 'inativo' : 'ativo' }]);
+for (const [id, data] of novos) await db.query(`insert into public.clients (id, data) values ($1, $2)`, [id, JSON.stringify(data)]);
+await db.query(`insert into public.student_plans (id, data) values ('pl-lc01', '{"clientId":"lc01","nomePlano":"2x semana","dataInicio":"2026-01-01"}'),
+  ('pl-lc02', '{"clientId":"lc02","nomePlano":"Antigo","status":"cancelado"}')`);
+const lista = async (f, quem = 'recep') => (await tenta(quem, `select public.listar_clientes($1) as r`, [JSON.stringify(f)])).rows?.[0]?.r;
+let L = await lista({});
+confere(L.total === 26 && L.totalGeral === 26 && L.itens.length === 10 && L.porPagina === 10 && L.pagina === 1, '10 por página, com o total encontrado', { total: L.total, n: L.itens.length });
+confere(L.itens[0].nome === 'Ana Lima' && L.itens[3].nome === 'Conceição Araújo', 'ordem alfabética ignorando acentos', L.itens.slice(0, 4).map(i => i.nome));
+confere(!('cpf' in L.itens[0]) && 'telefone' in L.itens[0] && 'foto' in L.itens[0], 'a listagem não devolve CPF (só o necessário para a tela)');
+L = await lista({ pagina: 3 });
+confere(L.pagina === 3 && L.itens.length === 6, 'página 3 com os 6 restantes');
+L = await lista({ pagina: 99 });
+confere(L.pagina === 3, 'página além do fim volta à última');
+L = await lista({ porPagina: 500 });
+confere(L.itens.length === 26 && L.porPagina === 50, 'tamanho de página limitado a 50');
+confere((await lista({ situacao: 'ativos' })).total === 22 && (await lista({ situacao: 'inativos' })).total === 4, 'filtro de situação (sem o campo = ativo)');
+L = await lista({ busca: 'conceicao' });
+confere(L.total === 1 && L.itens[0].id === 'lc02', 'busca por nome parcial, sem acento', L.total);
+confere((await lista({ busca: '12345678909' })).itens?.[0]?.id === 'lc02', 'busca por CPF (só dígitos)');
+confere((await lista({ busca: '98888' })).itens?.[0]?.id === 'lc02', 'busca por telefone');
+L = await lista({ plano: '2x semana' });
+confere(L.total === 1 && L.itens[0].plano === '2x semana', 'filtro por plano ativo');
+confere((await lista({ plano: '__sem_plano__' })).total === 24, 'filtro "sem plano ativo" (plano cancelado não conta)');
+confere(JSON.stringify((await lista({})).planos) === JSON.stringify(['2x', '2x semana']), 'lista de planos ativos para o filtro', (await lista({})).planos);
+confere((await lista({ aniversario: 'hoje' })).total === 2 && (await lista({ aniversario: 'hoje', situacao: 'ativos' })).total === 1,
+  'filtro de aniversariantes de hoje combinado com situação (inclui data DD/MM/AAAA)');
+confere((await lista({ aniversario: 'mes' })).total === 3, 'filtro de aniversariantes do mês');
+confere(!(await tenta('anon', `select public.listar_clientes('{}')`)).ok, 'anon não lista clientes');
+confere(!(await tenta('estranho', `select public.listar_clientes('{}')`)).ok, 'usuário sem cadastro não lista clientes');
+confere(!(await tenta('recep', `select public.listar_clientes('{"situacao":"x"}')`)).ok, 'filtro inválido é recusado');
+
+console.log('\n— Aniversariantes');
+const q1 = async (sql) => Object.values((await db.query(sql)).rows[0])[0];
+const dt = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
+confere(dt(await q1(`select app.aniversario_em('2000-02-29', 2027, '28fev')`)) === '2027-02-28', '29/02 em ano comum: regra 28/02');
+confere(dt(await q1(`select app.aniversario_em('2000-02-29', 2027, '1mar')`)) === '2027-03-01', '29/02 em ano comum: regra 01/03');
+confere(await q1(`select app.aniversario_em('2000-02-29', 2027, 'somente29')`) === null, '29/02 em ano comum: regra "só bissexto"');
+confere(dt(await q1(`select app.aniversario_em('2000-02-29', 2028, '28fev')`)) === '2028-02-29', '29/02 em ano bissexto é 29/02');
+confere(dt(await q1(`select app.data_nascimento('18/10/1990')`)) === '1990-10-18' && await q1(`select app.data_nascimento('1990-02-30')`) === null
+  && await q1(`select app.data_nascimento('lixo')`) === null, 'data de nascimento: dois formatos aceitos, inválida vira nula');
+await db.query(`update public.staff set data = data || $1 where id = 's-prof'`, [JSON.stringify({ birth: `${anoNasc}-${mH}-${dH}`, phone: '(86) 97777-0000' })]);
+const aniv = async (quem, escopo) => (await tenta(quem, `select public.aniversariantes($1) as r`, [escopo])).rows?.[0]?.r;
+let A = await aniv('recep', 'dia');
+const ids = a => a.itens.map(i => i.tipo + ':' + i.id).sort().join(',');
+confere(ids(A) === 'cliente:lc03,funcionario:s-prof', 'do dia: cliente ativo e funcionário ativo (inativo fica de fora)', ids(A));
+const pf = A.itens.find(i => i.tipo === 'funcionario'), pc = A.itens.find(i => i.tipo === 'cliente');
+confere(pc.telefone === '(86) 99999-0000' && pf.telefone === null && pf.podeVerTelefone === false,
+  'telefone do funcionário só para quem vê Funcionários');
+confere((await aniv('admin', 'dia')).itens.find(i => i.tipo === 'funcionario').telefone === '(86) 97777-0000', 'administrador vê o telefone do funcionário');
+confere(pc.idade === null && pc.hoje === true && !('birth' in pc), 'idade oculta por padrão e ano de nascimento não sai');
+A = await aniv('recep', 'mes');
+confere(ids(A) === 'cliente:lc03,cliente:lc05' && A.itens.every(i => i.tipo === 'cliente'), 'do mês: só clientes ativos do mês corrente', ids(A));
+confere(A.itens[0].dia <= A.itens[1].dia, 'do mês: em ordem de dia');
+confere(!(await tenta('anon', `select public.aniversariantes('dia')`)).ok && !(await tenta('estranho', `select public.aniversariantes('dia')`)).ok,
+  'anon e usuário sem cadastro não consultam aniversariantes');
+
+r = await tenta('recep', `select public.salvar_config('birthdaySettings', $1)`, [JSON.stringify({ popupAtivo: false })]);
+confere(!r.ok && /administrador/.test(r.erro), 'só o administrador altera as configurações de aniversariantes');
+const cfgBase = (await db.query(`select app.config_aniversario_padrao() as c`)).rows[0].c;
+const salvarCfg = (extra) => tenta('admin', `select public.salvar_config('birthdaySettings', $1)`, [JSON.stringify({ ...cfgBase, ...extra })]);
+confere(!(await salvarCfg({ outra: 1 })).ok, 'opção desconhecida é recusada');
+confere(!(await salvarCfg({ regra29Fev: '30fev' })).ok, 'regra de 29/02 inválida é recusada');
+confere(!(await salvarCfg({ mensagem: '   ' })).ok && !(await salvarCfg({ mensagem: 'x'.repeat(1001) })).ok, 'mensagem vazia ou longa demais é recusada');
+confere(!(await salvarCfg({ mostrarIdade: 'sim' })).ok, 'opção precisa ser booleana');
+r = await salvarCfg({ incluirInativos: true, mostrarIdade: true, incluirFuncionarios: false });
+confere(r.ok, 'administrador grava as configurações', r);
+A = await aniv('recep', 'dia');
+confere(ids(A) === 'cliente:lc03,cliente:lc04' && A.itens[0].idade === 28, 'configuração: inclui inativos, tira funcionários, mostra idade', A.itens);
+await salvarCfg({ secaoMesAtiva: false });
+confere((await aniv('recep', 'mes')).ativo === false, 'seção do mês desligada');
+await salvarCfg({});
+
+console.log('\n— Pop-up do dia e felicitações');
+const popup = async quem => (await tenta(quem, `select public.popup_aniversariantes() as r`)).rows?.[0]?.r;
+let P = await popup('recep');
+confere(P.mostrar === true && P.itens.length === 2, 'primeira entrada do dia mostra o pop-up', P);
+P = await popup('recep');
+confere(P.mostrar === false && P.motivo === 'ja_exibido', 'segunda entrada no mesmo dia não mostra');
+confere((await popup('admin')).mostrar === true, 'outro usuário vê o seu próprio pop-up');
+confere(!(await tenta('recep', `select * from public.birthday_popup_views`)).ok && !(await tenta('recep', `insert into public.birthday_popup_views values ('s-recep', current_date)`)).ok,
+  'controle do pop-up não é acessível direto pela API');
+await salvarCfg({ popupAtivo: false });
+confere((await popup('prof')).motivo === 'desativado', 'pop-up desligado nas configurações');
+await salvarCfg({});
+r = await tenta('recep', `select public.registrar_felicitacao('cliente','lc03')`);
+await tenta('recep', `select public.registrar_felicitacao('cliente','lc03')`);
+confere(r.ok, 'clique em "Enviar felicitações" é registrado', r);
+confere((await db.query(`select count(*)::int n from public.birthday_greetings where pessoa_id='lc03'`)).rows[0].n === 2
+  && (await db.query(`select count(*)::int n from public.timeline where data->>'clientId'='lc03' and data->>'tipo'='aniversario'`)).rows[0].n === 1,
+  'cada clique fica no histórico; a linha do tempo do cliente recebe um evento por dia');
+confere((await tenta('recep', `select * from public.birthday_greetings`)).rows?.length === 0 && (await tenta('admin', `select * from public.birthday_greetings`)).rows?.length === 2,
+  'histórico de felicitações: só o administrador consulta');
+confere(!(await tenta('recep', `insert into public.birthday_greetings (pessoa_tipo,pessoa_id,dia) values ('cliente','lc03',current_date)`)).ok,
+  'histórico não aceita inclusão direta');
+confere(!(await tenta('recep', `select public.registrar_felicitacao('cliente','naoexiste')`)).ok
+  && !(await tenta('recep', `select public.registrar_felicitacao('outro','lc03')`)).ok, 'cadastro inexistente ou tipo inválido é recusado');
+
 console.log('\n— Primeiro administrador');
 r = await tenta('admin', `select public.registrar_primeiro_admin('${U.estranho}','novo','66666666666','{}')`);
 confere(!r.ok, 'usuário comum não chama registrar_primeiro_admin');

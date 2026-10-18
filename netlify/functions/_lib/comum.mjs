@@ -113,9 +113,26 @@ export function validarSenha(senha) {
 /* Campos livres do cadastro de funcionário. Só passam strings curtas e
    nada de campos de controle (role, cpf, active, senha) — esses têm
    regra própria. */
-const CAMPOS_STAFF = ['name','rg','specialty','council','councilNumber','pix','phone','color','vinculo'];
+const CAMPOS_STAFF = ['name','rg','specialty','council','councilNumber','pix','phone','color','vinculo','birth','foto'];
 
-export function limparDadosStaff(registro) {
+export const BUCKET_FOTOS = 'fotos';
+
+/* Mesmo formato que o banco aceita (app.foto_dono): a foto do funcionário
+   só pode estar na pasta dele. */
+export function caminhoFotoValido(caminho, id) {
+  const prefixo = `funcionarios/${id}/`;
+  return typeof caminho === 'string' && caminho.startsWith(prefixo) &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|jpg)$/.test(caminho.slice(prefixo.length));
+}
+
+function dataNascimentoValida(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCDate() === +m[3] && +m[1] >= 1900 && d <= new Date();
+}
+
+export function limparDadosStaff(registro, id) {
   const out = {};
   for (const k of CAMPOS_STAFF) {
     if (registro?.[k] === undefined || registro[k] === null) continue;
@@ -123,7 +140,17 @@ export function limparDadosStaff(registro) {
   }
   if (out.color && !/^#[0-9a-fA-F]{6}$/.test(out.color)) delete out.color;
   if (!out.name) throw new ErroHttp(400, 'Informe o nome do funcionário.');
+  if (out.birth && !dataNascimentoValida(out.birth)) throw new ErroHttp(400, 'Data de nascimento inválida.');
+  if (out.foto && !caminhoFotoValido(out.foto, id)) throw new ErroHttp(400, 'A foto enviada não pertence a este funcionário.');
   return out;
+}
+
+/* Apaga o arquivo da foto sem derrubar a operação principal: o cadastro
+   já foi gravado; um arquivo órfão não expõe nada (o bucket é privado). */
+export async function apagarFoto(admin, caminho) {
+  if (!caminho) return;
+  const { error } = await admin.storage.from(BUCKET_FOTOS).remove([caminho]);
+  if (error) console.error('Falha ao apagar foto', caminho, error.message);
 }
 
 export function staffParaObjeto(linha) {

@@ -5,9 +5,12 @@
 //  * Não dá para remover nem rebaixar o último administrador ativo.
 //  * Ninguém exclui a si mesmo.
 //  * Desativar bloqueia o login na hora (ban no Auth + RLS por "active").
+//  * Foto: o navegador envia o arquivo ao bucket privado "fotos" (o RLS do
+//    Storage confere a permissão) e aqui grava só o caminho. A foto antiga
+//    é apagada ao trocar ou remover, e a atual ao excluir o funcionário.
 import {
   handler, chamador, clienteAdmin, ErroHttp, PERFIS, validarCpf, validarSenha,
-  emailDoCpf, limparDadosStaff, staffParaObjeto, novoId
+  emailDoCpf, limparDadosStaff, staffParaObjeto, novoId, apagarFoto
 } from './_lib/comum.mjs';
 
 const BLOQUEIO = '876000h'; // ~100 anos
@@ -37,8 +40,9 @@ async function criar(eu, admin, corpo) {
   const cpf = validarCpf(r.cpf);
   if (await cpfEmUso(admin, cpf)) throw new ErroHttp(409, 'Já existe funcionário com este CPF.');
   const senha = validarSenha(corpo.senha);
-  const dados = limparDadosStaff(r);
   const id = novoId();
+  // A foto só entra depois que o cadastro existe (a pasta é o id).
+  const dados = limparDadosStaff({ ...r, foto: undefined }, id);
 
   const { data: criado, error } = await admin.auth.admin.createUser({
     email: emailDoCpf(cpf), password: senha, email_confirm: true, app_metadata: { staff_id: id }
@@ -83,7 +87,7 @@ async function atualizar(eu, admin, corpo) {
     throw new ErroHttp(409, 'Já existe funcionário com este CPF.');
   }
   const senha = corpo.senha ? validarSenha(corpo.senha) : null;
-  const dados = { ...(alvo.data || {}), ...limparDadosStaff({ ...(alvo.data || {}), ...r }) };
+  const dados = { ...(alvo.data || {}), ...limparDadosStaff({ ...(alvo.data || {}), ...r }, alvo.id) };
 
   if (alvo.auth_user_id) {
     const mudancas = {};
@@ -108,6 +112,8 @@ async function atualizar(eu, admin, corpo) {
     .update({ cpf, role, active, data: dados, auth_user_id: alvo.auth_user_id })
     .eq('id', alvo.id).select().single();
   if (error) throw new ErroHttp(400, 'Não foi possível salvar: ' + error.message);
+  const fotoAntiga = alvo.data?.foto || '';
+  if (fotoAntiga && fotoAntiga !== (dados.foto || '')) await apagarFoto(admin, fotoAntiga);
   return { sucesso: true, funcionario: staffParaObjeto(linha) };
 }
 
@@ -127,6 +133,7 @@ async function excluir(eu, admin, corpo) {
   const { error } = await admin.from('staff').delete().eq('id', alvo.id);
   if (error) throw new ErroHttp(400, 'Não foi possível excluir: ' + error.message);
   if (alvo.auth_user_id) await admin.auth.admin.deleteUser(alvo.auth_user_id);
+  await apagarFoto(admin, alvo.data?.foto);
   return { sucesso: true };
 }
 
