@@ -27,15 +27,17 @@ const ICON_TRASH = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" 
 let DB = { clients: [], staff: [], rooms: [], services: [], appointments: [], ledger: [],
   paymentMethods: [], accounts: [], commissions: [], receivables: [], payables: [], packages: [], pilatesPlans: [], pilatesClasses: [], pilatesContracts: [],
   clientAssessments: [], studentPlans: [], checkins: [], timeline: [], leads: [],
-  clinicSettings: null, whatsappSettings: null, pilatesSettings: null, permissions: null };
+  clinicSettings: null, whatsappSettings: null, pilatesSettings: null, permissions: null, contractSettings: null };
 
-const ACCESS_SCREENS = ['painel','calendario','clientes','funcionarios','salas','servicos','pilates','comercial','financeiro','configuracoes'];
+/* "contratos" e "politicas" não são abas do menu: controlam o módulo de
+   contratos e a página Contratos e Multas (dentro de Configurações). */
+const ACCESS_SCREENS = ['painel','calendario','clientes','funcionarios','salas','servicos','pilates','comercial','financeiro','configuracoes','contratos','politicas'];
 const ACCESS_ACTIONS = ['ver','criar','editar','excluir'];
 /* Espelha app.permissoes_padrao() no banco. A tela usa esta matriz para
    esconder botões; quem realmente barra é o RLS do Supabase. */
 const DEFAULT_PERMISSIONS = {
-  'Recepção': {calendario:['ver','criar','editar','excluir'],clientes:['ver','criar','editar','excluir'],salas:['ver'],servicos:['ver'],pilates:['ver','criar','editar','excluir'],comercial:['ver','criar','editar','excluir']},
-  'Financeiro': {painel:['ver'],calendario:['ver'],clientes:['ver'],servicos:['ver'],comercial:['ver'],financeiro:['ver','criar','editar','excluir']},
+  'Recepção': {calendario:['ver','criar','editar','excluir'],clientes:['ver','criar','editar','excluir'],salas:['ver'],servicos:['ver'],pilates:['ver','criar','editar','excluir'],comercial:['ver','criar','editar','excluir'],contratos:['ver','criar','editar'],politicas:['ver']},
+  'Financeiro': {painel:['ver'],calendario:['ver'],clientes:['ver'],servicos:['ver'],comercial:['ver'],financeiro:['ver','criar','editar','excluir'],pilates:['ver'],contratos:['ver'],politicas:['ver']},
   'Profissional de Saúde': {calendario:['ver','editar','excluir'],clientes:['ver'],salas:['ver'],servicos:['ver'],pilates:['ver']},
   'Administrador': Object.fromEntries(ACCESS_SCREENS.map(x=>[x,ACCESS_ACTIONS]))
 };
@@ -62,7 +64,7 @@ function applyPermissions(){
   /* Se a tela aberta deixou de ser permitida, volta para a primeira que for. */
   const ativa = document.querySelector('.nav-item.active');
   if(ativa && !hasPermission(ativa.dataset.view,'ver')){
-    const primeira = ACCESS_SCREENS.find(s=>hasPermission(s,'ver'));
+    const primeira = ACCESS_SCREENS.find(s=>hasPermission(s,'ver') && document.getElementById('view-'+s));
     if(primeira) switchView(primeira);
   }
 }
@@ -207,6 +209,7 @@ function renderVisaoAtiva(){
   if(view==='calendario') renderCalendar();
   if(view==='painel') trocarAbaPainel(abaPainelAtiva);
   if(view==='comercial') renderComercial();
+  if(view==='contratos' && typeof renderContratos === 'function') renderContratos();
 }
 document.querySelectorAll('.nav-item').forEach(el=>{
   el.addEventListener('click', ()=> switchView(el.dataset.view));
@@ -293,6 +296,8 @@ function fieldError(id, msg){
    ========================================================= */
 function renderConfiguracoes(){
   renderPermissionsMatrix();
+  /* Contratos e Multas / Modelos de contrato (contratos.js) */
+  if(typeof renderContratosConfig === 'function') renderContratosConfig();
   const podeEditar = hasPermission('configuracoes','editar');
   document.getElementById('rule-profissional').checked=CLINIC_SETTINGS.blockStaff !== false;
   document.getElementById('rule-cliente').checked=CLINIC_SETTINGS.blockClient !== false;
@@ -1670,7 +1675,8 @@ function openClientModal(id){
           </div>`;
         }).join('') + '</div>';
 
-    return resumo + blocoPlano + timeline;
+    const contratos = hasPermission('contratos','ver') ? '<div id="ficha-contratos" style="margin-bottom:18px"></div>' : '';
+    return resumo + blocoPlano + contratos + timeline;
   })();
 
   const bodyHtml = `
@@ -1686,6 +1692,7 @@ function openClientModal(id){
       <button type="button" class="btn btn-ghost" onclick="openRelatorioModal('${idJs(id)}')">📊 Relatório</button>
       ${hasPermission('pilates','criar') ? `<button type="button" class="btn btn-ghost" onclick="openCheckinModal('${idJs(id)}')">✓ Check-in</button>` : ''}
       ${podeEditarCadastro ? `<button type="button" class="btn btn-ghost" onclick="openAcessoAlunoModal('${idJs(id)}')">🔑 Acesso ao app</button>` : ''}
+      ${hasPermission('contratos','criar') ? `<button type="button" class="btn btn-ghost" onclick="closeModal();abrirNovaContratacao({clientId:'${idJs(id)}'})">📄 Nova contratação</button>` : ''}
     </div>` : ''}
     <div class="aba-painel active" data-painel="perfil">${abaPerfil}</div>
     <div class="aba-painel" data-painel="avaliacao">${abaAvaliacao}</div>
@@ -1799,6 +1806,7 @@ function openClientModal(id){
       await save('clients'); renderClientes(); return true;
     } : null
   });
+  if(id && typeof pintarContratosDaFicha === 'function') pintarContratosDaFicha(id);
 }
 
 function podeExcluirCliente(id){
@@ -4080,6 +4088,9 @@ function openPlanoAlunoModal(id){
   const p = id ? (DB.studentPlans||[]).find(x=>String(x.id)===String(id)) : null;
   if(id && !p){ alert('Plano não encontrado.'); return; }
   const hoje = hojeISO();
+  /* Plano que nasceu de contrato assinado: valores, datas e turmas são os
+     do contrato e não mudam aqui (correção = nova versão do contrato). */
+  const doContrato = !!(p && p.contratoId);
 
   const catalogo = DB.pilatesPlans||[];
   const clientes = DB.clients.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name)));
@@ -4137,12 +4148,20 @@ function openPlanoAlunoModal(id){
       <div class="field"><label>Observações</label>
         <textarea id="f-pa-obs" rows="2" maxlength="2000">${escapeHtml(p?.observacoes||'')}</textarea></div>
 
+      ${doContrato ? `<div class="agenda-rule-note">Plano do contrato <b>${escapeHtml(p.contratoNumero||'')}</b>.
+        Valores, datas e turmas seguem o contrato assinado; aqui só as observações podem ser alteradas.
+        Para corrigir, emita uma nova versão do contrato.</div>` : ''}
       ${id ? `<div class="agenda-rule-note">
         ${saldoDoPlano(p).usadas} aula(s) já consumida(s). Esse número é calculado pelo servidor
         a partir dos check-ins e não pode ser editado à mão.
       </div>` : ''}
     `,
     onSave: async ()=>{
+      if(doContrato){
+        Object.assign((DB.studentPlans||[]).find(x=>String(x.id)===String(id)), {observacoes: document.getElementById('f-pa-obs').value.trim()});
+        const r = await save('studentPlans'); if(!r.ok) return;
+        closeModal(); renderPilates(); return;
+      }
       const clientId = document.getElementById('f-pa-cliente').value;
       const nome = document.getElementById('f-pa-nome').value.trim();
       const total = Number(document.getElementById('f-pa-total').value)||0;
@@ -4186,7 +4205,7 @@ function openPlanoAlunoModal(id){
       }
       closeModal(); renderPilates();
     },
-    onDelete: id && hasPermission('pilates','excluir') ? async ()=>{
+    onDelete: id && !doContrato && hasPermission('pilates','excluir') ? async ()=>{
       if((DB.checkins||[]).some(c=>String(c.planoAlunoId)===String(id))){
         alert('Este plano já tem check-ins registrados. Marque como "Encerrado" em vez de excluir, para preservar o histórico de frequência.');
         return false;
@@ -4195,6 +4214,7 @@ function openPlanoAlunoModal(id){
       await save('studentPlans'); renderPilates(); return true;
     } : null
   });
+  if(doContrato) document.querySelectorAll('#modal-body input, #modal-body select').forEach(el=>{ el.disabled = true; });
 }
 
 function preencherDoPlanoBase(){
@@ -5085,16 +5105,21 @@ function renderPilates(){
   renderPlanosAluno();
   const plans=DB.pilatesPlans||[], classes=DB.pilatesClasses||[], contracts=DB.pilatesContracts||[];
   const podeCriar = hasPermission('pilates','criar'), podeExcluir = hasPermission('pilates','excluir');
-  ['btn-novo-plano-aluno','btn-checkin-rapido','btn-scanner','btn-novo-plano-pilates','btn-nova-turma-pilates','btn-novo-contrato-pilates']
+  ['btn-novo-plano-aluno','btn-checkin-rapido','btn-scanner','btn-nova-turma-pilates']
     .forEach(id=>{ const el=document.getElementById(id); if(el) el.style.display = podeCriar ? '' : 'none'; });
+  /* Preço do catálogo é a tabela oficial dos contratos: só o Financeiro altera. */
+  const podePreco = hasPermission('financeiro','editar');
+  document.getElementById('btn-novo-plano-pilates').style.display = podePreco ? '' : 'none';
+  /* Contratos agora são emitidos na tela Contratos; a lista antiga fica só para consulta. */
+  const btnLegado = document.getElementById('btn-novo-contrato-pilates'); if(btnLegado) btnLegado.style.display = 'none';
   document.getElementById('btn-config-pilates').style.display = hasPermission('configuracoes','editar') ? '' : 'none';
   const lixeira = (fn, id)=> podeExcluir ? `<button class="icon-btn danger" onclick="${fn}('${idJs(id)}')">${ICON_TRASH}</button>` : '';
   document.getElementById('pilates-planos-count').textContent=plans.length;
   document.getElementById('pilates-turmas-count').textContent=classes.length;
   document.getElementById('pilates-contratos-count').textContent=contracts.filter(c=>c.status==='Ativo').length;
   document.getElementById('tbody-planos-pilates').innerHTML=plans.map(p=>`
-    <tr><td>${escapeHtml(p.nome)}</td><td>${escapeHtml(p.frequencia)}</td><td>${escapeHtml(p.ciclo)}</td><td>${money(normNum(p.valorMensal)*pilatesCycleMonths(p.ciclo))}</td>
-    <td>${lixeira('deletePilatesPlan', p.id)}</td></tr>`).join('');
+    <tr><td>${escapeHtml(p.nome)}<div style="font-size:11.5px;color:var(--cinza-texto)">${escapeHtml(p.modalidade||'Pilates')} · ${normNum(p.duracao)||60} min</div></td><td>${escapeHtml(p.frequencia)}</td><td>${escapeHtml(p.ciclo)}</td><td>${money(normNum(p.valorMensal)*pilatesCycleMonths(p.ciclo))}</td>
+    <td>${podePreco ? `<button class="icon-btn danger" onclick="deletePilatesPlan('${idJs(p.id)}')">${ICON_TRASH}</button>` : ''}</td></tr>`).join('');
   document.getElementById('tbody-turmas-pilates').innerHTML=classes.map(t=>`
     <tr><td>${escapeHtml(t.nome)}</td><td>${escapeHtml(t.dia)}</td><td>${escapeHtml(t.horario)}</td><td>${normNum(t.alunos)}/${normNum(t.capacidade)}</td>
     <td>${lixeira('deletePilatesClass', t.id)}</td></tr>`).join('');
@@ -5103,7 +5128,10 @@ function renderPilates(){
     return `<tr><td>${escapeHtml(c.aluno)}</td><td>${escapeHtml(p?p.nome:'')}</td><td>${escapeHtml(c.vencimento)}</td><td><span class="pill concluido">${escapeHtml(c.status)}</span></td><td>${lixeira('deletePilatesContract', c.id)}</td></tr>`;
   }).join('');
 }
-document.getElementById('btn-novo-plano-aluno')?.addEventListener('click', ()=> openPlanoAlunoModal(null));
+/* Plano novo nasce de um contrato (preço oficial, política, PDF e vagas).
+   O cadastro direto só fica para quem não emite contratos. */
+document.getElementById('btn-novo-plano-aluno')?.addEventListener('click', ()=>
+  hasPermission('contratos','criar') && typeof abrirNovaContratacao === 'function' ? abrirNovaContratacao({}) : openPlanoAlunoModal(null));
 document.getElementById('btn-checkin-rapido')?.addEventListener('click', ()=> openCheckinModal(null));
 document.getElementById('btn-scanner')?.addEventListener('click', openScannerModal);
 document.getElementById('btn-config-pilates')?.addEventListener('click', openConfigPilatesModal);
@@ -5115,17 +5143,21 @@ document.getElementById('btn-novo-plano-pilates')?.addEventListener('click',()=>
  <div class="field"><label>Nome do plano</label><input id="f-pilates-nome" maxlength="120"></div>
  <div class="field-row"><div class="field"><label>Frequência</label><select id="f-pilates-freq"><option>1x</option><option>2x</option><option>3x</option><option>4x ou mais</option><option>Personal</option></select></div>
  <div class="field"><label>Ciclo</label><select id="f-pilates-ciclo"><option>Mensal</option><option>Trimestral</option><option>Semestral</option><option>Anual</option></select></div></div>
+ <div class="field-row"><div class="field"><label>Modalidade</label><input id="f-pilates-mod" maxlength="60" value="Pilates"></div>
+ <div class="field"><label>Duração da aula (min)</label><input type="number" min="20" max="180" id="f-pilates-dur" value="60"></div></div>
  <div class="field"><label>Valor mensal</label><input type="number" min="0" step="0.01" id="f-pilates-valor" value="0"></div>
  <div class="field"><label>Cobrança</label><select id="f-pilates-cobranca"><option>Cartão recorrente</option><option>Boleto recorrente</option><option>PIX mensal</option><option>Cartão parcelado/cheque</option></select></div>`,
  onSave:async ()=>{
   const nome = f('f-pilates-nome').trim();
   if(!nome){ fieldError('f-pilates-nome'); return; }
+  if(!(+f('f-pilates-valor') > 0)){ fieldError('f-pilates-valor','Informe o valor'); return; }
   const id=uid();
-  const plan={id,nome,frequencia:f('f-pilates-freq'),ciclo:f('f-pilates-ciclo'),valorMensal:+f('f-pilates-valor')||0,cobranca:f('f-pilates-cobranca')};
+  const plan={id,nome,frequencia:f('f-pilates-freq'),ciclo:f('f-pilates-ciclo'),valorMensal:+f('f-pilates-valor')||0,cobranca:f('f-pilates-cobranca'),
+    modalidade:f('f-pilates-mod').trim()||'Pilates',duracao:Math.min(180,Math.max(20,+f('f-pilates-dur')||60))};
   DB.pilatesPlans.push(plan);
   const r = await save('pilatesPlans'); if(!r.ok) return;
-  DB.services.push({id:'pilates-'+id,name:plan.nome,type:'servico',duration:60,price:plan.valorMensal,source:'pilates',pilatesId:id});
-  await save('services');
+  /* O serviço espelho na agenda é criado pelo banco (gatilho). */
+  await recarregarTabela('services');
   closeModal();renderPilates();
  }});
 });
@@ -5150,12 +5182,12 @@ document.getElementById('btn-novo-contrato-pilates')?.addEventListener('click',(
 });
 function f(id){return document.getElementById(id)?.value||''}
 async function deletePilatesPlan(id){
+  if(!hasPermission('financeiro','editar')){ alert('Só o Financeiro altera a tabela de preços.'); return; }
   if(!confirm('Excluir este plano do catálogo?')) return;
   if(DB.appointments.some(a=>a.serviceId==='pilates-'+id)){ alert('Este plano tem agendamentos vinculados na agenda.'); return; }
   DB.pilatesPlans=DB.pilatesPlans.filter(x=>x.id!==id);
   const r = await save('pilatesPlans'); if(!r.ok) return;
-  DB.services=DB.services.filter(x=>x.pilatesId!==id);
-  await save('services'); renderPilates();
+  await recarregarTabela('services'); renderPilates();
 }
 async function deletePilatesClass(id){ if(!confirm('Excluir esta turma?')) return; DB.pilatesClasses=DB.pilatesClasses.filter(x=>x.id!==id); await save('pilatesClasses'); renderPilates(); }
 async function deletePilatesContract(id){ if(!confirm('Excluir este contrato?')) return; DB.pilatesContracts=DB.pilatesContracts.filter(x=>x.id!==id); await save('pilatesContracts'); renderPilates(); }

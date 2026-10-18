@@ -86,7 +86,8 @@ npm run dev          # http://localhost:8888 (site + funções, mesmos cabeçalh
 ## Testes
 
 ```bash
-npm test               # banco (PGlite, sem Docker) + interface (jsdom, Supabase simulado)
+npm test               # banco (PGlite, sem Docker) + contratos + interface (jsdom, Supabase simulado)
+npm run test:contratos # só o módulo de contratos (regras, leitor de DOCX, políticas e modelos)
 npm run test:supabase  # contra o projeto real; cria e apaga dados "teste-e2e"
 ```
 
@@ -100,8 +101,126 @@ npm run test:supabase  # contra o projeto real; cria e apaga dados "teste-e2e"
 As senhas antigas não são reaproveitadas: cada funcionário recebe uma senha
 temporária em `senhas-temporarias-AAAA-MM-DD.csv`. Entregue e **apague o arquivo**.
 
+## Contratos — etapa 1: políticas e modelos
+
+Configurações ganhou dois cartões: **Contratos e Multas** (multas, prazos e regras de
+falta versionados) e **Modelos de contrato** (o DOCX aprovado, versionado). A emissão de
+contratos (Nova contratação, PDF, aceite) é a etapa 2.
+
+### Implantação
+1. **SQL Editor** → rode `supabase/migrations/20261018000000_contratos_politicas.sql`.
+   Só acrescenta tabelas, funções e o bucket privado `contratos`. Para desfazer:
+   `supabase/rollback/20261018000000_contratos_politicas.down.sql` (leia o aviso no topo).
+   Em seguida, rode `supabase/migrations/20261019000000_contratos_opcoes.sql` (opções da
+   contratação; desfazer: `supabase/rollback/20261019000000_contratos_opcoes.down.sql`).
+2. Faça o deploy do site (a função nova é `/api/modelos-contrato`).
+3. Nenhuma variável de ambiente nova. A função de modelos age como o usuário logado e
+   não usa `SUPABASE_SECRET_KEY`.
+
+### Fluxo
+1. A migração cria a política inicial como **rascunho pendente de validação**, com os
+   números lidos do contrato aprovado (20% de multa, teto de uma mensalidade, 2% + 1% a.m.,
+   7 dias, 4 h, 2 remarcações, 30 dias, 10 min, 2 alunos, 10 dias úteis).
+2. O advogado revisa. O administrador publica, registrando nome, OAB, data e referência
+   da aprovação, e escolhe a vigência (hoje ou futura, nunca passada).
+3. O administrador envia o DOCX aprovado em Modelos de contrato. O banco confere os
+   tokens, localiza os números das cláusulas e bloqueia a publicação se houver token
+   desconhecido, cláusula não localizada ou nota interna no texto.
+4. Política nova vale só para contratos novos. Se o modelo publicado tiver um número
+   escrito diferente da política (ex.: "20%" no texto e 15% na política), a emissão fica
+   bloqueada até sair um modelo compatível.
+
+### Opções da contratação (só o Administrador altera)
+No cartão Contratos e Multas, gravadas em `app_config` (chave `contractSettings`) e
+validadas pelo banco:
+
+| Opção | Valor inicial |
+|---|---|
+| Assinatura manuscrita após a impressão | ligada (única modalidade; não pode ser desligada) |
+| Exigir a via assinada digitalizada para concluir | ligada |
+| Gerar as parcelas em Contas a Receber, mês a mês | ligada |
+| Enviar cópia ao aluno | desligada |
+
+`npm run parametrizar-modelo -- modelos/Contrato_Pilates_Arabesk_Revisado.docx` gera
+`modelos/Contrato_Pilates_Arabesk_v2_PROPOSTA.docx`, com os números trocados por tokens,
+para revisão jurídica. A lista de mudanças sai no terminal.
+
+### Tabelas
+| Tabela | Conteúdo |
+|---|---|
+| `contract_policies` | Versão, estado (rascunho/publicada/arquivada; "agendada" e "vigente" são calculados), vigência, `config` validada pelo catálogo, aprovação jurídica. Imutável depois de publicada (gatilho). |
+| `contract_policy_audit` | Quem criou, editou, publicou, arquivou ou excluiu, com valores antes/depois e justificativa. Só aceita inclusão. |
+| `contract_templates` | DOCX: nome, SHA-256, caminho no bucket, corpo estruturado, tokens, análise e aprovação jurídica. O conteúdo nunca muda. |
+
+O catálogo de parâmetros (rótulo, unidade, faixa, cláusula, token) fica em
+`app.catalogo_politica()`. É a única fonte: a tela, os scripts e os testes leem dele.
+
+### Permissões
+| Perfil | Contratos e Multas | Modelos |
+|---|---|---|
+| Administrador | cria, edita, **publica**, arquiva | envia, **publica**, arquiva |
+| Recepção, Financeiro | só leitura | só leitura |
+| Profissional de Saúde | sem acesso | sem acesso |
+
+As telas novas `contratos` e `politicas` aparecem na matriz de permissões. Dar
+`politicas: editar` a um perfil libera criar e editar rascunhos; publicar continua
+exclusivo do Administrador.
+
+## Contratos — etapa 2: Nova contratação, PDF e assinatura
+
+### Implantação
+1. **SQL Editor** → rode `supabase/migrations/20261020000000_contratos_emissao.sql` (depois das
+   duas migrações da etapa 1). Desfazer: `supabase/rollback/20261020000000_contratos_emissao.down.sql`.
+2. Deploy. A função `/api/contratos` usa `SUPABASE_SECRET_KEY` (grava contratos e PDFs).
+   Nenhuma variável nova. O `netlify.toml` já leva as fontes do contrato
+   (`netlify/functions/_lib/fontes`, Carlito, licença OFL) e o pacote `pdfkit`.
+3. Para testar localmente a emissão, a `SUPABASE_SECRET_KEY` precisa estar no `.env`.
+
+### Fluxo
+1. **Contratos → Nova contratação**, **ficha do aluno → 📄 Nova contratação** ou
+   **Pilates → Contratar plano**.
+2. **Aluno**: busca por nome, telefone ou CPF (CPF e telefone mascarados) ou cadastro
+   mínimo, com detecção de duplicidade. CPF igual bloqueia; nome + nascimento ou telefone
+   iguais pedem confirmação. Dados que faltam na ficha são completados no formulário e
+   gravados só onde a ficha estava vazia. Dados clínicos nunca entram no contrato.
+3. **Contratante**: o aluno ou o responsável. Aluno menor exige o responsável.
+4. **Plano e horários**: preço da tabela oficial (`pilates_plans`, que só o Financeiro
+   altera), turmas com vagas (limite = menor entre a capacidade da turma e o "alunos por
+   horário" da política), início, vencimento, parcelas (uma por mês, no máximo) e forma.
+   Ajuste de preço só com permissão do Financeiro, com justificativa registrada.
+5. **Revisão**: o servidor recalcula tudo e mostra erros e avisos. **Gerar prévia A4** não
+   grava nada. **Emitir contrato** grava, numera (`ARB-AAAA-00001`), gera o PDF final e o
+   guarda no bucket privado. Uma chave de idempotência impede emissão em duplicidade.
+6. **Ficha do contrato**: **Imprimir A4** e **Baixar PDF** (link de 2 minutos; cada acesso
+   fica na trilha). Assinatura manuscrita: imprimir, assinar, anexar a via digitalizada
+   (PDF/JPG/PNG) e **Confirmar assinatura**. A confirmação ativa numa transação o plano do
+   aluno, o vínculo com as turmas (com trava de vagas), as parcelas mês a mês em Contas a
+   Receber (sem cobrança automática) e o evento na linha do tempo.
+7. Contrato assinado não muda. Correção = **Nova versão**: ao ser assinada, encerra o plano
+   antigo e cancela as parcelas futuras em aberto dele. Contrato não assinado pode ser
+   cancelado, com motivo. Se a política mudou entre a emissão e a assinatura, a confirmação
+   é recusada e é preciso emitir de novo.
+
+`npm run demo-contrato` gera em `modelos/demonstracao/` a prévia e o PDF final de um contrato
+**fictício**, com o mesmo código do servidor.
+
+### Tabelas
+| Tabela | Conteúdo |
+|---|---|
+| `contracts` | Número, aluno, estado (gerando → aguardando_assinatura → assinado → substituído; ou cancelado), cópias de partes, termos, política e opções, valores dos tokens, hashes do PDF e do conteúdo, via assinada, assinatura. Conteúdo imutável (gatilho). |
+| `contract_events` | Trilha de auditoria: criado, PDF gerado, arquivo acessado, via anexada, assinado, cancelado, substituído. Só inclusão. |
+| `contract_files` | Cada arquivo guardado (PDF e vias), com SHA-256 e tamanho. Só inclusão. |
+
+### Hashes
+- **Hash do conteúdo**: SHA-256 do modelo mais os valores. É impresso no documento, no lugar
+  de `{{documento_sha256}}`.
+- **SHA-256 do arquivo PDF**: registrado no banco e na trilha. Um arquivo não pode conter o
+  próprio hash.
+
 ## Pendências conhecidas
 
+- Contratos, etapa 3: demonstrativo de rescisão na ficha do contrato (o cálculo já existe em
+  `contratos-regras.js`) e relatórios por período e por versão de política.
 - O app do aluno (`arabesk-aluno.html`) ainda não foi migrado; o CRM já guarda o
   vínculo (`alunoAuthId`) e a função `acesso-aluno` já suspende/redefine o acesso.
 - `script-src 'unsafe-inline'` continua na CSP por causa dos `onclick` no HTML.

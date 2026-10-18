@@ -66,6 +66,8 @@ const csp = [
   `img-src 'self' data: blob: https://${host}`,
   `connect-src 'self' https://${host} wss://${host}`,
   "media-src 'self' blob:",
+  // Prévia e impressão do contrato: o PDF é aberto num quadro a partir da memória.
+  "frame-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",

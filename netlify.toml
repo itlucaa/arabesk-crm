@@ -18,6 +18,10 @@
 
 [functions]
   node_bundler = "esbuild"
+  # O gerador de PDF lê arquivos do próprio pacote em tempo de execução:
+  # vai inteiro, sem empacotar, junto com as fontes do contrato.
+  external_node_modules = ["pdfkit"]
+  included_files = ["netlify/functions/_lib/fontes/*.ttf"]
 
 # Qualquer rota desconhecida volta para o app (sem expor listagem de pastas).
 [[redirects]]

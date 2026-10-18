@@ -9,6 +9,10 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lerCatalogo } from './_catalogo.mjs';
+import { lerDocx } from '../netlify/functions/_lib/modelo-docx.mjs';
+import { montarContrato } from '../netlify/functions/_lib/contrato-termos.mjs';
+import { contextoFicticio } from './demo-contrato.mjs';
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pub = join(raiz, 'public');
@@ -20,7 +24,24 @@ function criarSupabaseFalso() {
   const usuarios = [];          // {id, email, password}
   let sessao = null;
   const ouvintesAuth = [];
+  /* Políticas contratuais: imitação simples das RPCs do banco. */
+  const catalogo = lerCatalogo();
+  const politicas = [{ id: 'politica-inicial', status: 'rascunho', estado: 'rascunho', origem: 'migracao_inicial',
+    pendente_validacao: true, justificativa: 'Valores do contrato aprovado', updated_at: '2026-10-17T00:00:00Z',
+    config: Object.fromEntries(catalogo.parametros.filter(p => 'padrao' in p).map(p => [p.chave, p.padrao])) }];
   const rpcs = {
+    politica_catalogo: () => ({ ...catalogo, hoje: '2026-10-17' }),
+    politicas_listar: () => JSON.parse(JSON.stringify(politicas)),
+    politica_divergencias_modelo: () => ({ modelo: null, divergencias: [] }),
+    politica_vigente: () => ({ id: 'pol-demo', version: 1, effective_from: '2026-10-17' }),
+    turmas_ocupacao: () => Object.fromEntries(tab('pilates_classes').map(t => [t.id, { ocupadas: 0, capacidade: t.data.capacidade, limite: Math.min(2, t.data.capacidade) }])),
+    politica_auditoria: () => [],
+    politica_salvar_rascunho: ({ p_id, p_config, p_justificativa }) => {
+      if (String(p_justificativa || '').trim().length < 10) throw new Error('Escreva a justificativa da alteração (ao menos 10 caracteres).');
+      const p = politicas.find(x => x.id === p_id);
+      Object.assign(p, { config: p_config, justificativa: p_justificativa, updated_at: new Date().toISOString() });
+      return p;
+    },
     estado_inicial: () => ({ temFuncionarios: tab('staff').length > 0 }),
     salvar_config: ({ p_chave, p_valor }) => {
       const t = tab('app_config'); const i = t.findIndex(r => r.chave === p_chave);
@@ -129,10 +150,56 @@ function criarSupabaseFalso() {
       tab('staff').push(linha);
       return [200, { sucesso: true, funcionario: { ...linha.data, id, cpf: linha.cpf, role: linha.role, active: true } }];
     }
+    if (rota === '/api/contratos') return apiContratos(corpo);
     return [400, { erro: 'rota não simulada' }];
   }
 
-  return { cliente, tabelas, api };
+  /* /api/contratos: cálculo de verdade (mesmo módulo do servidor) sobre o
+     banco falso, com política e modelo fictícios. */
+  const corpoModelo = lerDocx(readFileSync(join(raiz, 'modelos', 'Contrato_Pilates_Arabesk_v2_PROPOSTA.docx'))).corpo;
+  function calcularFalso(form) {
+    const ctx = { ...contextoFicticio(corpoModelo, catalogo), hoje: '2026-10-17' };
+    const cli = tab('clients').find(c => c.id === form.clientId);
+    const pl = tab('pilates_plans').find(p => p.id === form.planoId);
+    const ocup = rpcs.turmas_ocupacao();
+    const r = montarContrato(ctx, { cliente: cli ? { ...cli.data, id: cli.id } : null, plano: pl, turmas: tab('pilates_classes'), ocupacao: ocup }, form);
+    return { ctx, ...r };
+  }
+  function apiContratos(corpo) {
+    const resumo = r => r.erros.length ? { erros: r.erros, avisos: r.avisos }
+      : { erros: [], avisos: r.avisos, partes: r.partes, termos: r.termos, politica: r.ctx.politica, modelo: { id: 'mod-demo', version: 1 } };
+    const c = id => tab('contracts').find(x => x.id === id);
+    switch (corpo.acao) {
+      case 'calcular': return [200, resumo(calcularFalso(corpo.form))];
+      case 'previa': { const r = calcularFalso(corpo.form); return [200, { ...resumo(r), paginas: 4, pdfBase64: 'JVBERi0xLjQK' }]; }
+      case 'emitir': {
+        const repetido = tab('contracts').find(x => x.chave === corpo.idempotencyKey);
+        if (repetido) return [200, { contrato: repetido }];
+        const r = calcularFalso(corpo.form);
+        if (r.erros.length) return [400, { erro: r.erros.map(e => e.mensagem).join(' ') }];
+        const linha = { id: 'ctr' + (tab('contracts').length + 1), chave: corpo.idempotencyKey, numero: 'ARB-2026-0000' + (tab('contracts').length + 1),
+          client_id: corpo.form.clientId, status: 'aguardando_assinatura', tipo: 'novo', template_version: 1, policy_id: 'pol-demo', policy_version: 1,
+          policy_snapshot: r.ctx.politica, opcoes_snapshot: r.ctx.opcoes, partes: r.partes, termos: r.termos,
+          pdf_sha256: 'a'.repeat(64), conteudo_sha256: 'b'.repeat(64), pdf_paginas: 4, created_at: '2026-10-17T12:00:00Z' };
+        tab('contracts').push(linha);
+        return [200, { contrato: linha }];
+      }
+      case 'arquivo': return [200, { url: 'https://exemplo.supabase.co/assinado/contrato.pdf' }];
+      case 'anexar_via': Object.assign(c(corpo.id), { via_assinada_path: 'via.pdf', via_assinada_sha256: 'c'.repeat(64) }); return [200, { contrato: c(corpo.id) }];
+      case 'confirmar_assinatura': {
+        const x = c(corpo.id);
+        if (x.opcoes_snapshot.exigirViaDigitalizada && !x.via_assinada_path) return [400, { erro: 'Anexe a via assinada digitalizada antes de confirmar.' }];
+        Object.assign(x, { status: 'assinado', data_assinatura: corpo.dataAssinatura, assinado_em: '2026-10-17T13:00:00Z' });
+        tab('student_plans').push({ id: 'ctr-' + x.id, data: { clientId: x.client_id, nomePlano: x.termos.plano_nome, contratoId: x.id, contratoNumero: x.numero,
+          aulasContratadas: 24, aulasUtilizadas: 0, status: 'ativo', dataInicio: x.termos.data_inicio, dataFim: x.termos.data_fim } });
+        x.termos.parcelas.forEach(p => tab('receivables').push({ id: `ctr-${x.id}-p${p.n}`, data: { clientId: x.client_id, value: p.valor_cent / 100, date: p.vencimento, status: 'aberto', contratoId: x.id } }));
+        return [200, { contrato: x }];
+      }
+    }
+    return [400, { erro: 'ação não simulada' }];
+  }
+
+  return { cliente, tabelas, api, politicas };
 }
 
 /* ---------------- montagem da página ---------------- */
@@ -157,7 +224,13 @@ w.open = () => null;
 w.print = () => {};
 if (!w.TextEncoder) w.TextEncoder = TextEncoder;
 if (!w.crypto.randomUUID) w.crypto.randomUUID = () => crypto.randomUUID();
+w.URL.createObjectURL = () => 'blob:http://localhost:8888/falso';
+w.URL.revokeObjectURL = () => {};
+if (!w.CSS) w.CSS = {};
+if (!w.CSS.escape) w.CSS.escape = s => String(s).replace(/["\\]/g, '\\$&');
 w.fetch = async (url, opt) => {
+  /* Link assinado do storage: devolve um "PDF". */
+  if (!String(url).includes('/api/')) return { ok: true, status: 200, blob: async () => new w.Blob(['%PDF-1.4'], { type: 'application/pdf' }) };
   const [status, corpo] = await falso.api(new URL(url, w.location.href).pathname, JSON.parse(opt.body || '{}'));
   return { ok: status < 400, status, json: async () => corpo };
 };
@@ -167,7 +240,7 @@ const alertas = [];
 
 /* Tags <script> de verdade: scripts clássicos dividem o escopo global
    (um const de dados.js é visível em app.js), coisa que eval() não faz. */
-for (const arq of ['js/dados.js', 'js/app.js']) {
+for (const arq of ['js/dados.js', 'js/app.js', 'js/contratos-regras.js', 'js/contratos.js', 'js/contratos-emissao.js']) {
   const tag = w.document.createElement('script');
   tag.textContent = readFileSync(join(pub, arq), 'utf8');
   w.document.body.appendChild(tag);
@@ -257,7 +330,10 @@ w.closeModal();
 
 console.log('\n— Pilates');
 w.switchView('pilates');
-clicar($('btn-novo-plano-aluno'));
+clicar($('btn-novo-plano-aluno')); await espera(20);
+confere(modalAberto() && /Nova contratação/.test($('modal-title').textContent), '"Contratar plano" abre a Nova contratação (com contrato)');
+w.closeModal();
+w.openPlanoAlunoModal(null);
 preencher('f-pa-cliente', cli); preencher('f-pa-nome', '2x semana'); preencher('f-pa-total', '8');
 await salvarModal();
 confere(falso.tabelas.student_plans?.length === 1, 'plano do aluno contratado');
@@ -289,6 +365,96 @@ clicar($('btn-novo-lead')); preencher('ld-nome', 'Contato novo'); preencher('ld-
 confere(falso.tabelas.leads?.length === 1, 'contato entra no funil');
 w.switchView('painel'); w.trocarAbaPainel('indicadores'); await espera(20);
 confere(/R\$/.test($('painel-kpis').textContent), 'painel calcula indicadores');
+
+console.log('\n— Contratos e Multas');
+w.switchView('configuracoes'); await espera(80);
+confere($('card-politicas').style.display === 'block' && /Nenhuma política em vigor/.test($('politicas-resumo').textContent),
+  'admin vê Contratos e Multas, com o aviso de que não há política em vigor');
+confere(/Nenhum modelo publicado/.test($('modelos-lista').textContent), 'aviso de que não há modelo de contrato publicado');
+w.abrirPoliticaModal('politica-inicial'); await espera(30);
+confere(modalAberto() && /Pendente de validação jurídica/.test($('modal-body').textContent), 'rascunho inicial abre com o aviso de validação jurídica');
+confere(/R\$ 120,00/.test($('sim-resultado').textContent), 'simulação: multa rescisória de exemplo (20% de R$ 600 = R$ 120)', $('sim-resultado').textContent);
+$('pol-multa_cancelamento_percentual').value = '15';
+$('pol-multa_cancelamento_percentual').dispatchEvent(new w.Event('input', { bubbles: true }));
+confere(/R\$ 90,00/.test($('sim-resultado').textContent), 'simulação acompanha a mudança para 15% (R$ 90)');
+await salvarModal();
+confere(modalAberto() && /justificativa/.test($('ct-erro').textContent), 'sem justificativa, o erro aparece e o modal continua aberto');
+preencher('pol-just', 'Redução da multa para teste de interface');
+await salvarModal();
+confere(!modalAberto() && falso.politicas[0].config.multa_cancelamento_percentual === 15, 'rascunho gravado pela RPC com o novo valor');
+await w.abrirPublicarPolitica('politica-inicial'); await espera(30);
+confere(modalAberto() && $('pub-confirmo') && $('ap-oab') && $('pub-vig').min === '2026-10-17',
+  'publicação pede vigência (sem passado), aprovação jurídica e confirmação');
+await salvarModal();
+confere(modalAberto() && /confirmação/.test($('ct-erro').textContent), 'publicar sem confirmar é barrado na tela');
+w.closeModal();
+w.eval("DB.contractSettings = {assinaturaManual:true,exigirViaDigitalizada:true,gerarParcelasReceber:true,envioCopia:false}");
+w.renderContratosConfig(); await espera(30);
+const opc = k => d.querySelector(`#contrato-opcoes-lista [data-opcao="${k}"]`);
+confere(opc('assinaturaManual').checked && opc('assinaturaManual').disabled && opc('gerarParcelasReceber').checked && !opc('envioCopia').checked,
+  'opções mostram as decisões: manuscrita (fixa), parcelas mês a mês, sem envio de cópia');
+confere($('btn-salvar-opcoes').style.display === '' && !opc('envioCopia').disabled, 'administrador pode alterar as opções');
+opc('envioCopia').checked = true; opc('envioCopia').dispatchEvent(new w.Event('change', { bubbles: true }));
+w.renderContratosConfig(); await espera(20);
+confere(opc('envioCopia').checked, 'um redesenho (tempo real) não apaga a marcação ainda não salva');
+clicar($('btn-salvar-opcoes')); await espera(40);
+confere(falso.tabelas.app_config.find(c => c.chave === 'contractSettings')?.valor.envioCopia === true && /salvas/.test($('contrato-opcoes-status').textContent),
+  'opções gravadas na configuração');
+confere(erros.length === 0, 'Contratos e Multas sem erro de JavaScript', erros);
+
+console.log('\n— Nova contratação');
+falso.tabelas.pilates_plans = [{ id: 'pl1', data: { nome: 'Pilates 2x Trimestral', frequencia: '2x', ciclo: 'Trimestral', valorMensal: 300, modalidade: 'Pilates', duracao: 50 } }];
+falso.tabelas.pilates_classes = [{ id: 'tu1', data: { nome: 'Manhã A', dia: 'Segunda', horario: '07:00', capacidade: 2 } },
+                                 { id: 'tu2', data: { nome: 'Manhã B', dia: 'Quarta', horario: '07:00', capacidade: 2 } }];
+await w.recarregarTabela('pilatesPlans'); await w.recarregarTabela('pilatesClasses'); await espera(400);
+w.switchView('clientes'); w.openClientModal(cli); await espera(30);
+const btnNC = [...d.querySelectorAll('#modal-body button')].find(b => /Nova contratação/.test(b.textContent));
+confere(!!btnNC, 'ficha do aluno tem o botão Nova contratação');
+clicar(btnNC); await espera(30);
+confere(/Nova contratação/.test($('modal-title').textContent) && /Maria &lt;script&gt;/.test($('nc').innerHTML), 'abre com o aluno da ficha já escolhido (nome escapado)');
+const comp = k => d.querySelector(`#nc [data-comp="${k}"]`);
+confere(comp('cpf') && comp('birth') && comp('address') && !comp('phone'), 'pede só os dados que faltam na ficha (telefone já existe)');
+comp('cpf').value = '529.982.247-25'; comp('birth').value = '1990-04-04'; comp('address').value = 'Rua Fictícia'; comp('number').value = '10'; comp('city').value = 'Piracuruca';
+clicar($('nc-continuar')); await espera(20);
+confere(/O próprio aluno é o contratante/.test($('nc').textContent), 'passo 2: contratante');
+clicar($('nc-continuar')); await espera(20);
+preencher('nc-plano', 'pl1'); await espera(60);
+confere(/R\$ 900,00/.test($('nc').textContent) && /2 vaga\(s\) de 2/.test($('nc').textContent), 'passo 3: preço da tabela e vagas por turma', $('nc').textContent.slice(0, 300));
+d.querySelector('#nc [data-turma="tu1"]').checked = true; d.querySelector('#nc [data-turma="tu2"]').checked = true;
+clicar($('nc-continuar')); await espera(120);
+const rev = $('nc-revisao').textContent;
+confere(/Política aplicada: versão 1/.test(rev) && /R\$ 900,00/.test(rev) && /\*\*\*\.982\.247-\*\*/.test(rev), 'revisão: política, valores e CPF mascarado', rev.slice(0, 400));
+confere(!/529\.982\.247-25/.test($('nc').innerHTML), 'CPF completo não aparece na tela');
+clicar($('nc-btn-previa')); await espera(80);
+confere(!!d.querySelector('#nc-previa iframe.ctr-pdf') && /4 página/.test($('nc-previa').textContent), 'prévia A4 exibida com contagem de páginas');
+confere(!falso.tabelas.contracts?.length, 'prévia não grava contrato');
+clicar($('nc-btn-emitir')); await espera(40);
+confere(/Confirme que conferiu/.test($('ct-erro').textContent) && !falso.tabelas.contracts?.length, 'emitir exige a conferência com o contratante');
+$('nc-conferi').checked = true;
+clicar($('nc-btn-emitir')); clicar($('nc-btn-emitir')); await espera(200);
+confere(falso.tabelas.contracts.length === 1, 'clique duplo emite um contrato só');
+confere(/Contrato ARB-2026-00001/.test($('modal-title').textContent) && /Aguardando assinatura/.test($('modal-body').textContent), 'ficha do contrato aberta após a emissão');
+confere(w.eval('DB.clients').find(c => c.id === cli).cpf === '529.982.247-25', 'dados que faltavam foram gravados na ficha do aluno');
+const btnConf = [...d.querySelectorAll('#modal-body button')].find(b => /Confirmar assinatura/.test(b.textContent));
+confere(btnConf && btnConf.disabled, 'confirmação bloqueada até anexar a via assinada');
+const idC = falso.tabelas.contracts[0].id;
+const arq = new w.File(['%PDF-1.4 via assinada'], 'via.pdf', { type: 'application/pdf' });
+await w.ctrAnexarVia(idC, { files: [arq], value: '' }); await espera(120);
+$('ctr-confirmo').checked = true;
+await w.ctrConfirmarAssinatura(idC); await espera(150);
+confere(/Assinado/.test($('modal-body').textContent) && /manuscrita/.test($('modal-body').textContent), 'assinatura manuscrita confirmada');
+confere(w.eval('DB.studentPlans').some(p => p.contratoId === idC) && w.eval('DB.receivables').filter(r => r.contratoId === idC).length === 3,
+  'plano do aluno e 3 parcelas mês a mês aparecem no CRM');
+w.ctrVerArquivo(idC, 'contrato'); await espera(60);
+confere(!!d.querySelector('#ctr-visualizador iframe') && /Imprimir A4/.test($('ctr-visualizador').textContent) && /Baixar PDF/.test($('ctr-visualizador').textContent),
+  'PDF do contrato com Imprimir A4 e Baixar PDF');
+w.closeModal();
+w.switchView('contratos'); $('ctr-filtro').value = 'todos'; $('ctr-filtro').dispatchEvent(new w.Event('change')); await espera(60);
+confere(/ARB-2026-00001/.test($('tbody-contratos').textContent), 'contrato listado em Contratos');
+w.openClientModal(cli); await espera(80);
+confere(/ARB-2026-00001/.test($('ficha-contratos')?.textContent || ''), 'contrato aparece no histórico da ficha do aluno');
+w.closeModal();
+confere(erros.length === 0, 'Nova contratação sem erro de JavaScript', erros);
 
 console.log('\n— Saída');
 await w.logoutCRM(); await espera(40);

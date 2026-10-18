@@ -1660,3 +1660,100 @@ input[type=checkbox]{
     transition-duration:.01ms !important;
   }
 }
+
+/* =========================================================
+   Contratos e Multas / Modelos de contrato (Configurações)
+   ========================================================= */
+.cfg-cabecalho{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:6px;}
+.cfg-cabecalho h3{margin:0;}
+.cfg-cabecalho label.btn{cursor:pointer;}
+.cfg-cabecalho label.btn.carregando{opacity:.6; pointer-events:none;}
+.btn-mini{padding:5px 10px; font-size:12px; min-height:0;}
+.pol-nota{font-size:11.5px; color:var(--cinza-texto); font-weight:400;}
+.pol-cab{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px; font-size:14px;}
+.pol-resumo{display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:8px;}
+.pol-resumo-item{font-size:12px;}
+.pol-resumo-item b{font-weight:600; margin-right:4px;}
+.pol-cat{border-top:1px solid var(--cinza-linha); padding-top:14px; margin-top:16px;}
+.pol-cat h4{margin:0 0 10px; font-size:13.5px;}
+.pol-sub{margin:18px 0 8px; font-size:13.5px;}
+.pol-param{margin-bottom:14px;}
+.pol-param label{display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-weight:500;}
+.pol-entrada{display:flex; align-items:center; gap:8px; max-width:260px;}
+.pol-entrada input{flex:1; min-width:0;}
+.pol-unid{font-size:12.5px; color:var(--cinza-texto); white-space:nowrap;}
+.pol-clausula{font-size:10.5px; font-weight:600; letter-spacing:.02em; padding:2px 7px; border-radius:var(--r-pilula);
+  background:rgba(var(--verde-rgb),.12); color:var(--verde-escuro); white-space:nowrap;}
+.pol-clausula.interno{background:rgba(var(--preto-rgb),.06); color:var(--cinza-texto);}
+.pol-ajuda{display:inline-flex; align-items:center; justify-content:center; width:17px; height:17px; border-radius:50%;
+  font-size:11px; font-weight:700; background:rgba(var(--preto-rgb),.07); color:var(--cinza-texto); cursor:help;}
+.pol-fixo{font-size:12.5px; margin:6px 0; line-height:1.5;}
+.pol-fixo.pol-nao-previsto{color:var(--cinza-texto);}
+.pol-fixo .pol-nota{display:block;}
+.pol-sim-grade{display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; margin-top:6px;}
+.pol-sim-grade h5{margin:0 0 6px; font-size:12.5px;}
+.pol-linha{display:flex; justify-content:space-between; gap:10px; font-size:12.5px; padding:4px 0;
+  border-bottom:1px dashed var(--cinza-linha);}
+.pol-linha b{white-space:nowrap; font-variant-numeric:tabular-nums;}
+.pol-linha.total{border-bottom:0; font-weight:600; padding-top:7px;}
+.pol-diff{width:100%; font-size:12.5px;}
+.pol-trecho{font-size:12.5px; line-height:1.55; padding:10px 12px; margin-bottom:8px; border-radius:var(--r-sm);
+  background:rgba(255,255,255,.55); border:1px solid var(--cinza-linha);}
+.pol-trecho mark, .pol-trecho mark.diverge{padding:0 3px; border-radius:4px;}
+.pol-trecho mark{background:rgba(var(--verde-rgb),.22); color:inherit;}
+.pol-trecho mark.diverge{background:rgba(var(--vermelho-rgb),.2);}
+.pol-confirma label{display:flex; gap:8px; align-items:flex-start; font-size:12.5px; line-height:1.5;}
+.pol-confirma input{width:auto; margin-top:3px; flex-shrink:0;}
+.pol-tokens{display:flex; flex-wrap:wrap; gap:6px;}
+.pol-tokens code{font-size:11.5px; padding:2px 6px; border-radius:6px; background:rgba(var(--preto-rgb),.05);}
+.pol-tokens code.desconhecido{background:rgba(var(--vermelho-rgb),.15); color:var(--vermelho);}
+.pol-hash{font-size:11px; word-break:break-all;}
+.pol-mudancas{margin:6px 0 0 18px; padding:0; font-size:12.5px;}
+@media (max-width:760px){
+  .pol-entrada{max-width:none;}
+}
+#contrato-opcoes .chip{width:100%; justify-content:flex-start; align-items:flex-start; margin-bottom:8px; text-align:left;}
+#contrato-opcoes .chip input{margin-top:3px;}
+#contrato-opcoes .chip.travado{cursor:default; opacity:.85;}
+#contrato-opcoes .chip.travado:active{transform:none;}
+
+/* =========================================================
+   Contratos: Nova contratação, prévia e ficha do contrato
+   ========================================================= */
+.nc-passos{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px;}
+.nc-passo{font-size:12px; padding:5px 11px; border-radius:var(--r-pilula); background:rgba(var(--preto-rgb),.05); color:var(--cinza-texto);}
+.nc-passo.atual{background:var(--verde); color:#fff; font-weight:600;}
+.nc-passo.feito{background:rgba(var(--verde-rgb),.14); color:var(--verde-escuro);}
+.nc-nav{display:flex; justify-content:space-between; gap:10px; margin-top:20px; padding-top:14px; border-top:1px solid var(--cinza-linha);}
+.nc-grade{display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:0 12px;}
+.nc-check{display:flex; gap:8px; align-items:flex-start; font-size:13px; line-height:1.45; margin:8px 0; cursor:pointer;}
+.nc-check input{width:auto; margin-top:3px; flex-shrink:0;}
+.nc-opcoes{margin-bottom:12px;}
+.nc-aluno{display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 14px; margin-bottom:10px;
+  border-radius:var(--r-md); border:1px solid var(--cinza-linha); background:rgba(255,255,255,.6);}
+.nc-lista{display:flex; flex-direction:column; gap:6px; margin-bottom:12px;}
+.nc-item, .ficha-contrato{display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; padding:10px 12px; cursor:pointer;
+  border-radius:var(--r-sm); border:1px solid var(--cinza-linha); background:rgba(255,255,255,.6); font:inherit; color:inherit;}
+.nc-item:hover, .ficha-contrato:hover{border-color:rgba(var(--verde-rgb),.5);}
+.ficha-contratos{display:flex; flex-direction:column; gap:6px;}
+.nc-turma{padding:8px 10px; margin:6px 0; border-radius:var(--r-sm); border:1px solid var(--cinza-linha);}
+.nc-turma .sem-vaga{color:var(--vermelho); font-weight:600;}
+.nc-resumo{display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; margin-bottom:14px;}
+.nc-resumo h5{margin:0 0 4px; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--cinza-texto);}
+.nc-parcelas{margin-top:6px;}
+.nc-parcelas td{padding:3px 6px; font-variant-numeric:tabular-nums;}
+.nc-acoes{display:flex; flex-wrap:wrap; gap:8px; margin:12px 0;}
+.ctr-pdf-barra{display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:10px 0 6px;}
+.ctr-pdf-botoes{display:flex; gap:6px; flex-wrap:wrap;}
+.ctr-pdf{width:100%; height:70vh; min-height:420px; border:1px solid var(--cinza-linha); border-radius:var(--r-sm); background:#fff;}
+.ctr-imagem{max-width:100%; border:1px solid var(--cinza-linha); border-radius:var(--r-sm); margin-top:8px;}
+.ctr-quadro-impressao{position:fixed; right:0; bottom:0; width:1px; height:1px; border:0; opacity:0; pointer-events:none;}
+.ctr-etapas{margin:4px 0 12px 18px; padding:0; font-size:12.5px; line-height:1.6;}
+
+/* Impressão: folha A4. O contrato em si é impresso a partir do PDF, que
+   já carrega o tamanho A4; estas regras valem para imprimir a tela. */
+@media print{
+  @page{size:A4; margin:16mm 20mm;}
+  #sidebar, #topbar, .nav-item, .modal-footer, .nc-nav, .nc-acoes, .ctr-pdf-botoes, .btn, .icon-btn{display:none !important;}
+  .ctr-pdf{height:auto; border:0;}
+}

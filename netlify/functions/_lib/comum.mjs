@@ -26,13 +26,15 @@ export function resposta(status, corpo) {
 }
 
 /* Embrulha o handler: só POST, corpo JSON pequeno, erros padronizados.
-   Não há CORS: as funções só atendem o próprio site. */
-export function handler(fn) {
+   Não há CORS: as funções só atendem o próprio site.
+   opcoes.limite: tamanho máximo do corpo em caracteres (padrão 20 mil). */
+export function handler(fn, opcoes = {}) {
+  const limite = opcoes.limite || 20000;
   return async (req, context) => {
     try {
       if (req.method !== 'POST') throw new ErroHttp(405, 'Método não permitido.');
       const texto = await req.text();
-      if (texto.length > 20000) throw new ErroHttp(413, 'Requisição grande demais.');
+      if (texto.length > limite) throw new ErroHttp(413, 'Requisição grande demais.');
       let corpo;
       try { corpo = JSON.parse(texto || '{}'); } catch { throw new ErroHttp(400, 'JSON inválido.'); }
       if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) throw new ErroHttp(400, 'Corpo inválido.');

@@ -46,7 +46,7 @@ const TABLE_MAP = {
 const TABLE_MAP_INV = Object.fromEntries(Object.entries(TABLE_MAP).map(([k, v]) => [v, k]));
 
 /* Chaves que guardam um OBJETO (configuração) em app_config */
-const CONFIG_KEYS = ['clinicSettings', 'whatsappSettings', 'pilatesSettings', 'permissions'];
+const CONFIG_KEYS = ['clinicSettings', 'whatsappSettings', 'pilatesSettings', 'permissions', 'contractSettings'];
 
 /* Tabelas que o navegador não grava direto: funcionários passam pela
    função do servidor e check-ins pela RPC registrar_checkin. */
@@ -85,6 +85,7 @@ function traduzirErro(e) {
   if (/row-level security|permission denied/i.test(msg)) return 'Seu perfil não tem permissão para esta alteração.';
   if (code === '23P01' || code === '22023' || code === 'P0001') return msg;
   if (code === '23505') return 'Já existe um registro com esses dados.';
+  if (code === '23503' || code === '23001') return 'Este registro está vinculado a outro (por exemplo, um contrato) e não pode ser excluído.';
   if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(msg)) return 'Sem conexão com o servidor. Verifique a internet.';
   if (/JWT expired|invalid JWT/i.test(msg)) return 'Sua sessão expirou. Entre novamente.';
   return msg;
